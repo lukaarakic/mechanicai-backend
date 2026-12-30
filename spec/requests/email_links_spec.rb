@@ -6,7 +6,9 @@ RSpec.describe "Emailed links" do
   before { stub_const("ENV", ENV.to_h.merge("FRONTEND_URL" => "https://dashclue.test")) }
 
   def emailed_key(page)
-    body = ActionMailer::Base.deliveries.last.body.to_s
+    # Works for a plain-text email and for one with an HTML version as well.
+    email = ActionMailer::Base.deliveries.last
+    body = (email.text_part || email).decoded
     body[%r{https://dashclue\.test/#{page}\?key=(\S+)}, 1]
   end
 

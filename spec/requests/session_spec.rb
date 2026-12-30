@@ -13,6 +13,13 @@ RSpec.describe 'Sessions', type: :request do
     expect(response).to have_http_status(:unauthorized)
   end
 
+  it 'answers 401 to a token signed with another secret' do
+    token = JWT.encode({ account_id: account.id }, 'an-old-secret-that-is-at-least-32-bytes', 'HS256')
+    get '/api/v1/current-user', headers: { 'Authorization' => token }
+
+    expect(response).to have_http_status(:unauthorized)
+  end
+
   it 'revokes other sessions when the password changes' do
     other_device = auth_headers(account)
     this_device = auth_headers(account)

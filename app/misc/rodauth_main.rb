@@ -50,6 +50,18 @@ class RodauthMain < Rodauth::Rails::Auth
     # Accept only JSON requests.
     only_json? true
 
+    # Rodauth answers 400 to a token it can't read, for example after JWT_SECRET
+    # changed. The frontend signs people out on 401, and would otherwise show
+    # them an error page until their cookie expires.
+    auth_class_eval do
+      private
+
+      def rescue_jwt_payload(_error)
+        set_response_error_status(401)
+        super
+      end
+    end
+
     # Handle login and password confirmation fields on the client side.
     # require_password_confirmation? false
     # require_login_confirmation? false

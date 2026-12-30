@@ -170,6 +170,30 @@ RSpec.describe 'Chat' do
     end
   end
 
+  describe 'the verdict and car filter in lists' do
+    before { allow_any_instance_of(ApplicationController).to receive(:is_subscribed).and_return(true) }
+
+    it 'returns the drive-safety verdict of each chat' do
+      create(:message, chat: chat, role: 'assistant', diagnosis: { drive_safety: 'caution' })
+      undiagnosed = create(:chat, account: account, car: car)
+
+      get '/api/v1/chats', headers: headers
+
+      verdicts = json_body.to_h { |c| [ c['id'], c['drive_safety'] ] }
+      expect(verdicts).to eq(chat.id => 'caution', undiagnosed.id => nil)
+    end
+
+    it 'returns only the chats of the given car' do
+      chat
+      other_car = create(:car, account: account)
+      other_chat = create(:chat, account: account, car: other_car)
+
+      get '/api/v1/chats', headers: headers, params: { car_id: other_car.id }
+
+      expect(json_body.map { |c| c['id'] }).to eq([ other_chat.id ])
+    end
+  end
+
   describe 'GET /api/v1/chats/latest' do
     it 'returns only the newest chat, on the free plan too' do
       allow_any_instance_of(ApplicationController).to receive(:is_subscribed).and_return(false)
@@ -197,6 +221,12 @@ RSpec.describe 'Chat' do
       get "/api/v1/chats/#{chat.id}"
 
       expect(response).to have_http_status(:unauthorized)
+    end
+
+    it 'returns the car the chat is about' do
+      get "/api/v1/chats/#{chat.id}", headers: headers
+
+      expect(json_body['chat']['car']['id']).to eq(car.id)
     end
 
     it 'returns messages oldest first and the free messages remaining' do

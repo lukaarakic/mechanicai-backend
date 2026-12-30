@@ -162,22 +162,72 @@ RSpec.describe 'Guest chat', type: :request do
       expect(account.chats.first.user_message_count).to eq(3)
     end
 
-    it 'refuses when the free plan has no room for the car' do
-      create(:car, account: account)
+    it 'moves the chat into an account that already has a different car' do
+      saved = create(:car, account: account)
       claim(token: finish)
 
-      expect(response).to have_http_status(422)
-      expect(account.chats.count).to eq(0)
-      expect(GuestChat.count).to eq(0)
+      expect(response).to have_http_status(:created)
+      chat = account.chats.find(json_body['chat_id'])
+      expect(chat.car).to have_attributes(make: 'Honda', model: 'Civic')
+      expect(chat.messages.last.diagnosis['summary']).to eq('Worn pads')
+      expect(account.cars).to contain_exactly(saved, chat.car)
     end
 
-    it 'respects the monthly free limit' do
+    it 'reuses the saved car when it was typed a little differently' do
       saved = create(:car, account: account, **car)
-      3.times { create(:chat, account: account, car: saved) }
+      claim(token: finish(start({ make: 'honda ', model: 'CIVIC', year: 2015 })))
+
+      expect(account.chats.sole.car).to eq(saved)
+      expect(account.cars.count).to eq(1)
+    end
+
+    it 'adds the car when the engine is a different one' do
+      create(:car, account: account, **car, size: 2000)
       claim(token: finish)
 
-      expect(response).to have_http_status(422)
-      expect(account.chats.count).to eq(3)
+      expect(account.cars.count).to eq(2)
+    end
+
+    describe 'when the free chats are used up' do
+      before do
+        saved = create(:car, account: account, **car)
+        3.times { create(:chat, account: account, car: saved) }
+      end
+
+      def waiting?
+        get '/api/v1/current-user', headers: auth_headers(account)
+        json_body['guest_chat_waiting']
+      end
+
+      it 'refuses but keeps the answers for the account' do
+        claim(token: finish)
+
+        expect(response).to have_http_status(422)
+        expect(json_body['error']).to include('keep your answers until')
+        expect(account.chats.count).to eq(3)
+        expect(GuestChat.sole).to have_attributes(account_id: account.id, complete?: true)
+        expect(waiting?).to be(false)
+      end
+
+      it 'gives the diagnosis without the token once there is room' do
+        claim(token: finish)
+        account.reload.update!(monthly_chats_count: 0)
+
+        expect(waiting?).to be(true)
+        claim
+        expect(response).to have_http_status(:created)
+        expect(account.chats.find(json_body['chat_id']).diagnosis['summary']).to eq('Worn pads')
+        expect(GuestChat.count).to eq(0)
+      end
+
+      it 'claims the chat of this browser before an older kept one' do
+        claim(token: finish)
+        account.reload.update!(monthly_chats_count: 0)
+        claim(token: start(car, 'Engine rattles'))
+
+        expect(account.chats.find(json_body['chat_id']).messages.first.content).to eq('Engine rattles')
+        expect(GuestChat.sole.messages.first.content).to eq('Brakes squeal')
+      end
     end
 
     it 'needs a login' do

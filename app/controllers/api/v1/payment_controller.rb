@@ -23,12 +23,20 @@ class Api::V1::PaymentController < ApplicationController
     # First click on "Upgrade", counted even if Paddle then fails (see SignupFunnel).
     current_account.update_columns(checkout_started_at: Time.current) if current_account.checkout_started_at.nil?
 
-    current_account.payment_processor.api_record
     processor = current_account.payment_processor
 
     if processor.subscribed?
       return render json: { error: "Already Subscribed" }, status: :unprocessable_entity
     end
+
+    # Paddle keeps retrying the card on a past due subscription, so a second
+    # one would bill the user twice.
+    if processor.subscriptions.past_due.exists?
+      return render json: { error: "Your last payment didn't go through. Update your card using the link in Paddle's email, or contact support." }, status: :unprocessable_entity
+    end
+
+    release_customer_of_closed_accounts unless processor.processor_id?
+    processor.api_record
 
     render json: { customer_id: processor.processor_id }
   rescue StandardError => e
@@ -37,15 +45,27 @@ class Api::V1::PaymentController < ApplicationController
   end
 
   def cancel
-    subscription = current_account.payment_processor.subscription
-    unless subscription&.active?
+    subscriptions = current_account.payment_processor.subscriptions
+    subscription = subscriptions.active.last || subscriptions.past_due.last
+    if subscription.nil?
       return render json: { error: "No active subscription to cancel" }, status: :unprocessable_entity
     end
 
-    subscription.cancel
+    # A past due subscription has no paid time left, so stop the retries now.
+    subscription.past_due? ? subscription.cancel_now! : subscription.cancel
     render json: { success: true }
   rescue StandardError => e
     Rails.logger.error("Payment cancel failed for account=#{rodauth.account_id}: #{e.class} #{e.message}")
     render json: { error: "Unable to cancel your subscription right now. Please try again or contact support." }, status: :internal_server_error
+  end
+
+  private
+
+  # Paddle has one customer per email. Someone who closed their account and
+  # signed up again gets the same one, which their old account still holds.
+  def release_customer_of_closed_accounts
+    closed = Account.closed.where(email: current_account.email).select(:id)
+    Pay::Customer.where(processor: "paddle_billing", owner_type: "Account", owner_id: closed)
+      .update_all(processor_id: nil)
   end
 end

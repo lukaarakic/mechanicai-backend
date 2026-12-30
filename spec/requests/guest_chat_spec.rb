@@ -90,6 +90,14 @@ RSpec.describe 'Guest chat', type: :request do
     expect(GuestChat.count).to eq(0)
   end
 
+  it 'drops null bytes, which Postgres cannot store' do
+    start(car.merge(make: "Hon\u0000da"), "Brakes\u0000 squeal")
+
+    expect(response).to have_http_status(:created)
+    expect(GuestChat.first.car.make).to eq('Honda')
+    expect(GuestChat.first.messages.first.content).to eq('Brakes squeal')
+  end
+
   it 'expires after a week' do
     token = start
     GuestChat.update_all(created_at: 8.days.ago)
@@ -194,6 +202,16 @@ RSpec.describe 'Guest chat', type: :request do
       expect(response).to have_http_status(:created)
       start
       expect(response).to have_http_status(:too_many_requests)
+    end
+
+    it 'cannot be avoided by writing the path differently' do
+      5.times { start }
+
+      [ '/api/v1/guest_chat.json', '/api/v1/guest_chat/', '/api/v1//guest_chat' ].each do |path|
+        post path, params: { car: car, message: 'Brakes squeal' }, as: :json
+        expect(response).to have_http_status(:too_many_requests), path
+      end
+      expect(client).to have_received(:chat).exactly(5).times
     end
   end
 end

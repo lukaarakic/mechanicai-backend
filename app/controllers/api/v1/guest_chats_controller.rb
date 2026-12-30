@@ -14,7 +14,8 @@ class Api::V1::GuestChatsController < ApplicationController
   end
 
   def create
-    car = Car.new(params.expect(car: [ :make, :model, :year, :size, :power ]))
+    attributes = params.expect(car: [ :make, :model, :year, :size, :power ])
+    car = Car.new(attributes.to_h.transform_values { |value| without_null_bytes(value) })
     car.validate
     car.errors.delete(:account)
     if car.errors.any?
@@ -71,13 +72,16 @@ class Api::V1::GuestChatsController < ApplicationController
   end
 
   def message_content
-    content = params.expect(:message).to_s.strip
+    content = without_null_bytes(params.expect(:message).to_s).strip
     return content if content.present? && content.length <= MAX_CONTENT_LENGTH
 
     error = content.blank? ? "Message content is required" : "Message content is too long"
     render json: { error: error }, status: :unprocessable_entity
     nil
   end
+
+  # Postgres can't store null bytes, so drop them before paying for a reply.
+  def without_null_bytes(value) = value.is_a?(String) ? value.delete("\u0000") : value
 
   def user_entry(content) = { "role" => "user", "content" => content }
 

@@ -28,4 +28,38 @@ RSpec.describe Rack::Attack do
     request = request_with('HTTP_AUTHORIZATION' => token)
     expect(described_class.account_or_ip(request)).to eq('ip:10.0.0.1')
   end
+
+  describe 'throttled requests' do
+    around do |example|
+      store = described_class.cache.store
+      described_class.enabled = true
+      described_class.cache.store = ActiveSupport::Cache::MemoryStore.new
+      freeze_time { example.run }
+    ensure
+      described_class.enabled = false
+      described_class.cache.store = store
+    end
+
+    def statuses(times)
+      Array.new(times) { yield; response.status }
+    end
+
+    it 'limits AI requests that add a format to the path', type: :request do
+      expect(statuses(11) { post '/api/v1/chats.json' }.last).to eq(429)
+    end
+
+    it 'limits guesses per email for every JSON content type Rodauth accepts', type: :request do
+      body = { email: 'a@example.com', password: 'wrong-password' }.to_json
+      result = statuses(6) do
+        post '/api/v1/login', params: body, headers: { 'CONTENT_TYPE' => 'application/json-x' }
+      end
+      expect(result.first).to eq(401)
+      expect(result.last).to eq(429)
+    end
+  end
+
+  it 'filters emailed tokens from the logs' do
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+    expect(filter.filter('key' => 'abc_secret')).to eq('key' => '[FILTERED]')
+  end
 end

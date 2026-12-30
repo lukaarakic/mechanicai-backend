@@ -54,6 +54,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
     t.string "signup_path", limit: 100
     t.datetime "checkout_started_at"
     t.datetime "created_at", default: -> { "CURRENT_TIMESTAMP" }
+    t.integer "monthly_chats_count", default: 0, null: false
+    t.date "monthly_chats_month"
     t.index ["email"], name: "index_accounts_on_email", unique: true, where: "(status = ANY (ARRAY[1, 2]))"
     t.check_constraint "email ~ '^[^,;@ \r\n]+@[^,@; \r\n]+.[^,@; \r\n]+$'::citext", name: "valid_email"
   end

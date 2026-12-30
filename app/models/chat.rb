@@ -19,6 +19,8 @@ class Chat < ApplicationRecord
 
   delegate :distance_unit, to: :account
 
+  after_create { account.count_chat! }
+
   def user_message_count
     messages.where(role: "user").count
   end

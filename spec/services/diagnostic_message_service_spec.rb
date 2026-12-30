@@ -40,6 +40,39 @@ RSpec.describe DiagnosticMessageService do
     expect(chat.messages).to be_empty
   end
 
+  describe 'model choice' do
+    before { allow(client).to receive(:chat).and_return(reply(title: nil, category: nil, content: 'When did it start?')) }
+
+    def sent_parameters
+      parameters = nil
+      expect(client).to have_received(:chat) { |args| parameters = args[:parameters] }
+      parameters
+    end
+
+    it 'uses the cheap model with low reasoning for free users' do
+      stub_const('ENV', ENV.to_h.except('OPENAI_MODEL_FREE', 'OPENAI_REASONING_EFFORT'))
+      described_class.new(chat, false).call('Brakes squeal')
+
+      expect(sent_parameters).to include(model: 'gpt-6-luna', reasoning_effort: 'low')
+      expect(sent_parameters.dig(:response_format, :type)).to eq('json_schema')
+    end
+
+    it "keeps the Pro model and its own reasoning default for subscribers" do
+      stub_const('ENV', ENV.to_h.except('OPENAI_MODEL_PRO', 'OPENAI_REASONING_EFFORT'))
+      described_class.new(chat, true).call('Brakes squeal')
+
+      expect(sent_parameters).to include(model: 'gpt-5.4-mini')
+      expect(sent_parameters).not_to have_key(:reasoning_effort)
+    end
+
+    it 'lets the environment override the model and the reasoning effort' do
+      stub_const('ENV', ENV.to_h.merge('OPENAI_MODEL_FREE' => 'other-model', 'OPENAI_REASONING_EFFORT' => 'medium'))
+      described_class.new(chat, false).call('Brakes squeal')
+
+      expect(sent_parameters).to include(model: 'other-model', reasoning_effort: 'medium')
+    end
+  end
+
   it 'saves nothing when the reply is empty' do
     allow(client).to receive(:chat).and_return(reply(title: nil, category: nil, content: ''))
 

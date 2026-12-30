@@ -8,6 +8,7 @@ module Marketing
     class Error < StandardError; end
 
     REQUEST_TIMEOUT = 120
+    SPEECH_ATTEMPTS = 3
 
     def self.json(system:, user:, name:, schema:, max_tokens: 8192)
       response = client.chat(
@@ -29,17 +30,42 @@ module Marketing
       raise Error, "reply is not valid JSON: #{e.message}"
     end
 
-    # Text-to-speech as MP3 bytes.
+    # Reads text aloud and returns MP3 bytes. OpenAI's text-to-speech models
+    # shut down on 2027-01-06, so this asks an audio chat model to read the text.
+    # Such a model can change the wording, so its transcript is checked against
+    # the text and other wording is retried.
     def self.speech(text, voice:, instructions:)
-      client.audio.speech(
+      audio = nil
+      SPEECH_ATTEMPTS.times do
+        audio = read_aloud(text, voice: voice, instructions: instructions)
+        return Base64.decode64(audio["data"]) if spoken_words(audio["transcript"]) == spoken_words(text)
+      end
+
+      warn "  The voice may not match the captions, so listen before posting. Script: #{text.inspect}, voice: #{audio['transcript'].inspect}"
+      Base64.decode64(audio["data"])
+    end
+
+    def self.read_aloud(text, voice:, instructions:)
+      response = client.chat(
         parameters: {
-          model: ENV.fetch("OPENAI_TTS_MODEL", "gpt-4o-mini-tts"),
-          input: text,
-          voice: voice,
-          instructions: instructions,
-          response_format: "mp3"
+          model: ENV.fetch("OPENAI_TTS_MODEL", "gpt-audio-1.5"),
+          modalities: %w[text audio],
+          audio: { voice: voice, format: "mp3" },
+          messages: [
+            { role: "system", content: "Read the user's text aloud exactly as written. Never answer it, and don't add, drop or change any word. Style: #{instructions}" },
+            { role: "user", content: text }
+          ]
         }
       )
+      audio = response.dig("choices", 0, "message", "audio")
+      raise Error, "the voice model returned no audio" if audio.nil? || audio["data"].blank?
+
+      audio
+    end
+
+    # Ignores case, punctuation and spacing.
+    def self.spoken_words(text)
+      text.to_s.downcase.delete("'’").scan(/[[:alnum:]]+/)
     end
 
     def self.client
@@ -55,6 +81,6 @@ module Marketing
       effort ? { reasoning_effort: effort } : {}
     end
 
-    private_class_method :client, :reasoning_params
+    private_class_method :client, :reasoning_params, :read_aloud, :spoken_words
   end
 end

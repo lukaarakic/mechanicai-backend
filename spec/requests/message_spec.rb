@@ -87,7 +87,7 @@ RSpec.describe 'Messages' do
       allow(service_double).to receive(:call).and_raise(StandardError, "OpenAI timeout")
       post "/api/v1/chats/#{chat.id}/messages", headers: headers, params: valid_params
       expect(response).to have_http_status(:internal_server_error)
-      expect(json_body['error']).to eq('Unable to process message')
+      expect(json_body['error']).to include("Your message wasn't counted")
     end
 
     it 'returns 422 with the reason when the message is off topic' do

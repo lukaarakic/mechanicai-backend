@@ -21,6 +21,18 @@ RSpec.describe DiagnosticMessageService do
     expect(chat.messages.pluck(:role, :content)).to eq([ %w[user Brakes\ squeal], [ 'assistant', 'Does it squeal when cold?' ] ])
   end
 
+  it 'leaves unknown engine size and power out of the prompt' do
+    chat.car.update!(size: nil, power: nil)
+    allow(client).to receive(:chat).and_return(reply(title: nil, category: nil, content: 'When?'))
+
+    described_class.new(chat, false).call('Loses range')
+
+    expect(client).to have_received(:chat) do |args|
+      prompt = args[:parameters][:messages].first[:content]
+      expect(prompt).to include("The user is driving a #{chat.car.year} #{chat.car.make} #{chat.car.model}.")
+    end
+  end
+
   it 'saves nothing when OpenAI fails' do
     allow(client).to receive(:chat).and_raise(Faraday::TimeoutError)
 

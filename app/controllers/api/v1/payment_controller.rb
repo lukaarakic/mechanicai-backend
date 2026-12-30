@@ -11,6 +11,8 @@ class Api::V1::PaymentController < ApplicationController
         renews_at: subscription.current_period_end,
         cancel_at_period_end: subscription.ends_at.present?
       }
+    elsif (past_due = processor.subscriptions.past_due.last)
+      render json: { subscribed: false, status: past_due.status, update_payment_url: update_payment_url(past_due) }
     else
       render json: { subscribed: false }
     end
@@ -60,6 +62,15 @@ class Api::V1::PaymentController < ApplicationController
   end
 
   private
+
+  # Fetched fresh because webhooks don't carry Paddle's management links. Without
+  # one the page still explains the problem and points to support.
+  def update_payment_url(subscription)
+    subscription.api_record.management_urls&.update_payment_method
+  rescue StandardError => e
+    Rails.logger.warn("Payment update link failed for account=#{rodauth.account_id}: #{e.class} #{e.message}")
+    nil
+  end
 
   # Paddle has one customer per email. Someone who closed their account and
   # signed up again gets the same one, which their old account still holds.

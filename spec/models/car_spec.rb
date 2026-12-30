@@ -29,6 +29,10 @@ RSpec.describe Car, type: :model do
       expect(car.errors[:year]).to include("is not a number")
     end
 
+    it "is valid without engine size and power, e.g. an electric car" do
+      expect(build(:car, size: nil, power: nil)).to be_valid
+    end
+
     it "is invalid if size is not a number" do
       car = build(:car, size: "not a number")
 

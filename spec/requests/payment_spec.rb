@@ -22,6 +22,25 @@ RSpec.describe "Payments" do
       .and_return(double(status: status, scheduled_change: change))
   end
 
+  describe "GET subscription" do
+    it "reports a failed renewal with a link to update the payment method" do
+      subscription("past_due")
+      urls = double(update_payment_method: "https://pay.example/update")
+      allow(Paddle::Subscription).to receive(:retrieve).and_return(double(management_urls: urls))
+      get "#{base}/subscription", headers: headers
+
+      expect(json_body).to eq("subscribed" => false, "status" => "past_due", "update_payment_url" => "https://pay.example/update")
+    end
+
+    it "still reports it when Paddle gives no link" do
+      subscription("past_due")
+      allow(Paddle::Subscription).to receive(:retrieve).and_raise(StandardError, "down")
+      get "#{base}/subscription", headers: headers
+
+      expect(json_body).to include("status" => "past_due", "update_payment_url" => nil)
+    end
+  end
+
   describe "POST subscribe" do
     it "returns the Paddle customer" do
       customer

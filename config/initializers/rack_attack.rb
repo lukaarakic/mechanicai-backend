@@ -66,6 +66,13 @@ class Rack::Attack
   # before anything parses them and uses up the server's memory.
   MAX_BODY_BYTES = 1.megabyte
 
+  # Only our frontend may call the API. It runs the bot check on signup, which a
+  # script calling the API itself would skip. Paddle's webhook and /up are
+  # outside /api. Without INTERNAL_API_SECRET (local development) nothing is refused.
+  blocklist(NOT_FRONTEND = "not from the frontend") do |request|
+    INTERNAL_SECRET && request.path.start_with?("/api/") && !from_frontend?(request)
+  end
+
   blocklist("oversized body") { |request| request.content_length.to_i > MAX_BODY_BYTES }
 
   throttle("api/client", limit: 300, period: 5.minutes) do |request|
@@ -107,8 +114,14 @@ class Rack::Attack
     "all" if request.post? && request.path.match?(GUEST_AI_PATHS)
   end
 
-  self.blocklisted_responder = lambda do |_request|
-    [ 413, { "Content-Type" => "application/json" }, [ { error: "That request is too large." }.to_json ] ]
+  self.blocklisted_responder = lambda do |request|
+    status, error =
+      if request.env["rack.attack.matched"] == NOT_FRONTEND
+        [ 403, "Please use the DashClue website." ]
+      else
+        [ 413, "That request is too large." ]
+      end
+    [ status, { "Content-Type" => "application/json" }, [ { error: error }.to_json ] ]
   end
 
   self.throttled_responder = lambda do |_request|

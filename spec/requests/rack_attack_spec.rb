@@ -51,14 +51,30 @@ RSpec.describe Rack::Attack do
       Array.new(times) { yield; response.status }
     end
 
+    it 'refuses API calls that do not come from the frontend', type: :request do
+      post '/api/v1/register', params: { email: 'a@example.com' }, as: :json
+      expect(response).to have_http_status(:forbidden)
+      expect(statuses(1) { get '//api/v1/cars', headers: { 'X-Internal-Secret' => 'wrong' } }).to eq([ 403 ])
+
+      get '/api/v1/cars', headers: { 'X-Internal-Secret' => 'shared-secret' }
+      expect(response).to have_http_status(:unauthorized)
+    end
+
+    it 'still lets Paddle and health checks in', type: :request do
+      post '/pay/webhooks/paddle_billing', params: '{}', headers: { 'CONTENT_TYPE' => 'application/json' }
+      expect(response).to have_http_status(:bad_request)
+      get '/up'
+      expect(response).to have_http_status(:ok)
+    end
+
     it 'limits AI requests that add a format to the path', type: :request do
-      expect(statuses(11) { post '/api/v1/chats.json' }.last).to eq(429)
+      expect(statuses(11) { post '/api/v1/chats.json', headers: { 'X-Internal-Secret' => 'shared-secret' } }.last).to eq(429)
     end
 
     it 'limits guesses per email for every JSON content type Rodauth accepts', type: :request do
       body = { email: 'a@example.com', password: 'wrong-password' }.to_json
       result = statuses(6) do
-        post '/api/v1/login', params: body, headers: { 'CONTENT_TYPE' => 'application/json-x' }
+        post '/api/v1/login', params: body, headers: { 'CONTENT_TYPE' => 'application/json-x', 'X-Internal-Secret' => 'shared-secret' }
       end
       expect(result.first).to eq(401)
       expect(result.last).to eq(429)

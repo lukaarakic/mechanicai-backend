@@ -18,6 +18,8 @@ class RodauthMain < Rodauth::Rails::Auth
     base_url do
       ENV["FRONTEND_URL"]
     end
+    # Never derive the domain from the request's Host header.
+    domain { URI(ENV.fetch("FRONTEND_URL", "http://localhost:3000")).host }
 
     verify_account_email_link do
       "#{base_url}/verify?key=#{token_param_value(verify_account_key_value)}"

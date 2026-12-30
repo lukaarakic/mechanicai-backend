@@ -21,6 +21,33 @@ class Account < ApplicationRecord
   end
 
   def free_chats_remaining
-    [ FREE_CHATS_PER_MONTH - chats.where(created_at: Time.current.all_month).count, 0 ].max
+    [ FREE_CHATS_PER_MONTH - chats_started_this_month, 0 ].max
+  end
+
+  def chats_started_this_month
+    monthly_chats_month == current_month ? monthly_chats_count : 0
+  end
+
+  # Kept as a counter rather than counting rows, so deleting a chat or its car
+  # doesn't hand the free chat back.
+  def count_chat!
+    self.class.where(id: id).update_all([ <<~SQL.squish, { month: current_month } ])
+      monthly_chats_count = CASE WHEN monthly_chats_month = :month THEN monthly_chats_count + 1 ELSE 1 END,
+      monthly_chats_month = :month
+    SQL
+    reload
+  end
+
+  # For a chat that never got an answer (failed or off-topic first message).
+  def uncount_chat!
+    self.class.where(id: id, monthly_chats_month: current_month)
+      .update_all("monthly_chats_count = GREATEST(monthly_chats_count - 1, 0)")
+    reload
+  end
+
+  private
+
+  def current_month
+    Time.current.to_date.beginning_of_month
   end
 end

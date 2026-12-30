@@ -17,6 +17,8 @@ class Chat < ApplicationRecord
   validates :title, length: { maximum: TITLE_MAX_LENGTH }
   validate :car_belongs_to_account
 
+  after_create { account.count_chat! }
+
   def user_message_count
     messages.where(role: "user").count
   end

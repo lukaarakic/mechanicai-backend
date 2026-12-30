@@ -4,10 +4,13 @@ class AccountClosure
     @account = account
   end
 
+  # Ends every subscription Paddle could still charge for, not only an active
+  # one: a past due subscription is retried and a paused one can resume.
   def cancel_billing!
-    return unless @account.payment_processor&.subscribed?
+    processor = @account.payment_processor
+    return unless processor
 
-    @account.payment_processor.subscription.cancel_now!
+    processor.subscriptions.where.not(status: "canceled").find_each(&:cancel_now!)
   end
 
   # The account row stays (status = closed) so billing records keep their

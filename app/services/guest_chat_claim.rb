@@ -3,16 +3,22 @@
 class GuestChatClaim
   class NotFoundError < StandardError; end
 
-  # The account has no room for the chat on its plan. The guest chat is gone.
+  # The account has used its free chats this month. The guest chat is kept, tied
+  # to the account, and can be claimed once there is room (see ready_for?).
   class RefusedError < StandardError; end
 
+  # The chat this browser just finished comes before an older one kept for the account.
   def self.waiting_for(account, token = nil)
-    guest = GuestChat.active.where(account: account).order(:created_at).last
-    return guest if guest
-
     guest = GuestChat.find_by_token(token)
-    guest if guest && guest.account_id.nil?
+    return guest if guest && [ nil, account.id ].include?(guest.account_id)
+
+    GuestChat.active.where(account: account).order(:created_at).last
   end
+
+  def self.room_for?(account) = account.subscribed? || account.free_chats_remaining.positive?
+
+  # Whether claiming without a token would work now.
+  def self.ready_for?(account) = waiting_for(account).present? && room_for?(account)
 
   def initialize(account, token)
     @account = account
@@ -29,14 +35,19 @@ class GuestChatClaim
 
   # The account lock makes parallel claims take turns; the second finds nothing.
   def move
-    refusal = nil
+    kept = nil
     result = @account.with_lock do
       guest = self.class.waiting_for(@account, @token) or raise NotFoundError
-      guest.destroy!
-      car = find_or_build_car(guest)
-      refusal = refusal_for(car)
-      next if refusal
+      unless self.class.room_for?(@account)
+        guest.update!(account: @account)
+        kept = guest
+        next
+      end
 
+      guest.destroy!
+      # Saved even if the free plan's one car is a different one: refusing would
+      # throw away the answers, and the monthly chats already limit free use.
+      car = find_or_build_car(guest)
       car.save!
       @account.update!(onboarding_done: true)
       messages = guest.messages
@@ -47,26 +58,28 @@ class GuestChatClaim
       messages.each_with_index { |m, i| chat.messages.create!(role: m.role, content: m.content, created_at: start + i.seconds) }
       [ chat, last_answer ]
     end
-    raise refusal if refusal
+    raise RefusedError, refusal_message(kept) if kept
 
     result
   end
 
+  # The saved car if it is the same one, even when it was typed a little
+  # differently or without the engine details.
   def find_or_build_car(guest)
-    attributes = guest.car.attributes.slice("make", "model", "year", "size", "power")
-    @account.cars.find_by(attributes) || @account.cars.new(attributes)
+    typed = guest.car
+    @account.cars.order(:created_at).detect { |car| same_car?(car, typed) } ||
+      @account.cars.new(typed.attributes.slice("make", "model", "year", "size", "power"))
   end
 
-  def refusal_for(car)
-    return if @account.subscribed?
+  def same_car?(car, typed)
+    car.year == typed.year &&
+      %i[make model].all? { |name| car[name].to_s.squish.casecmp?(typed[name].to_s.squish) } &&
+      %i[size power].all? { |name| car[name].nil? || typed[name].nil? || car[name] == typed[name] }
+  end
 
-    message =
-      if @account.free_chats_remaining.zero?
-        "You've reached your free limit of #{Account::FREE_CHATS_PER_MONTH} chats per month."
-      elsif car.new_record? && @account.cars.where.not(id: nil).exists?
-        "The free plan includes one car, and you already have a different one saved."
-      end
-    RefusedError.new(message) if message
+  def refusal_message(guest)
+    "You've used your #{Account::FREE_CHATS_PER_MONTH} free diagnostics this month. " \
+      "We'll keep your answers until #{(guest.created_at + GuestChat::LIFETIME).strftime("%B %-d")}. Get Pro to see this diagnosis now."
   end
 
   # If this fails the chat stays open at the last question, so the user can

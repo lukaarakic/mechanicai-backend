@@ -19,6 +19,27 @@ class DiagnosticMessageService
     thanks are on topic.
   RULE
 
+  # Questions and follow-up answers. JSON mode ("json_object") isn't documented
+  # for the GPT-6 models, structured outputs are.
+  REPLY_RESPONSE_FORMAT = {
+    type: "json_schema",
+    json_schema: {
+      name: "reply",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: {
+          off_topic: { type: "boolean" },
+          title: { type: %w[string null] },
+          category: { type: %w[string null] },
+          content: { type: "string" }
+        },
+        required: %w[off_topic title category content],
+        additionalProperties: false
+      }
+    }
+  }.freeze
+
   # Only the most recent messages are sent to the model to bound token cost.
   HISTORY_LIMIT = 20
   # The user message that gets the diagnosis (after three answered questions).
@@ -65,7 +86,7 @@ class DiagnosticMessageService
 
     parsed = AiRequest.json(
       paid: @paid,
-      response_format: diagnosing ? diagnosis_response_format : { type: "json_object" },
+      response_format: diagnosing ? diagnosis_response_format : REPLY_RESPONSE_FORMAT,
       messages: [
         { role: "system", content: system_prompt },
         *history,

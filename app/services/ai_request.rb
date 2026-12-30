@@ -13,7 +13,7 @@ module AiRequest
         response_format: response_format,
         messages: messages,
         max_completion_tokens: paid ? 8192 : 4096,
-        **reasoning_params
+        **reasoning_params(paid)
       }
     )
 
@@ -36,14 +36,15 @@ module AiRequest
   end
 
   def self.model(paid)
-    paid ? ENV.fetch("OPENAI_MODEL_PRO", "gpt-5.4-mini") : ENV.fetch("OPENAI_MODEL_FREE", "gpt-5.4-nano")
+    paid ? ENV.fetch("OPENAI_MODEL_PRO", "gpt-5.4-mini") : ENV.fetch("OPENAI_MODEL_FREE", "gpt-6-luna")
   end
 
   # Reasoning models spend part of max_completion_tokens on hidden reasoning,
-  # which can leave too little for the answer. OPENAI_REASONING_EFFORT (e.g.
-  # "low") limits that; leave it unset for models that don't support it.
-  def self.reasoning_params
-    effort = ENV["OPENAI_REASONING_EFFORT"].presence
+  # which is billed as output and can leave too little for the answer. The free
+  # model defaults to "medium", so free chats ask for "low" to stay cheap.
+  # OPENAI_REASONING_EFFORT overrides this for every chat.
+  def self.reasoning_params(paid)
+    effort = ENV["OPENAI_REASONING_EFFORT"].presence || (paid ? nil : "low")
     effort ? { reasoning_effort: effort } : {}
   end
 

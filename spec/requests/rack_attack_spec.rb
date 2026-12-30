@@ -17,6 +17,13 @@ RSpec.describe Rack::Attack do
     expect(described_class.client_ip(request)).to eq('10.0.0.1')
   end
 
+  it 'tells the frontend whether its secret matches', type: :request do
+    get '/api/v1/caller', headers: { 'X-Internal-Secret' => 'shared-secret' }
+    expect(response.parsed_body).to eq('trusted' => true)
+    get '/api/v1/caller', headers: { 'X-Internal-Secret' => 'wrong' }
+    expect(response.parsed_body).to eq('trusted' => false)
+  end
+
   it 'keys authenticated requests by account' do
     token = JWT.encode({ 'account_id' => 'abc' }, ENV.fetch('JWT_SECRET'), 'HS256')
     request = request_with('HTTP_AUTHORIZATION' => token)

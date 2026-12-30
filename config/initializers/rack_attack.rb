@@ -9,11 +9,16 @@ class Rack::Attack
 
   INTERNAL_SECRET = ENV["INTERNAL_API_SECRET"].presence
 
+  # Whether the request comes from our own frontend server.
+  def self.from_frontend?(request)
+    secret = request.get_header("HTTP_X_INTERNAL_SECRET").to_s
+    INTERNAL_SECRET.present? && ActiveSupport::SecurityUtils.secure_compare(secret, INTERNAL_SECRET)
+  end
+
   def self.client_ip(request)
     forwarded = request.get_header("HTTP_X_CLIENT_IP").to_s.split(",").first.to_s.strip
-    secret = request.get_header("HTTP_X_INTERNAL_SECRET").to_s
 
-    if forwarded.present? && INTERNAL_SECRET && ActiveSupport::SecurityUtils.secure_compare(secret, INTERNAL_SECRET)
+    if forwarded.present? && from_frontend?(request)
       forwarded
     else
       request.ip

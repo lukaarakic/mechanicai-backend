@@ -51,7 +51,7 @@ class Api::V1::ChatsController < ApplicationController
   def show
     chat = current_account.chats.find(params[:id])
     render json: {
-      chat: chat.slice(:id, :category, :title),
+      chat: chat.slice(:id, :category, :title).merge(car: chat.car),
       messages: chat.messages.as_json(only: [ :id, :role, :content, :diagnosis, :created_at ]),
       messages_remaining: chat.messages_remaining,
       plan: chat.plan,
@@ -65,10 +65,11 @@ class Api::V1::ChatsController < ApplicationController
   # the middle of. The full history stays a Pro feature.
   def latest
     chat = current_account.chats.includes(:car).order(created_at: :desc).first
-    render json: chat.as_json(include: :car), status: :ok
+    render json: chat && summaries([ chat ]).first, status: :ok
   end
 
-  # History is a Pro feature. Paginate with ?before=<created_at of last item>.
+  # History is a Pro feature. Paginate with ?before=<created_at of last item>,
+  # and pass ?car_id= for one car only.
   def index
     unless is_subscribed
       render json: { error: "Upgrade to Pro to see your history." }, status: :forbidden
@@ -80,12 +81,13 @@ class Api::V1::ChatsController < ApplicationController
     limit = [ limit, 50 ].min
 
     chats = current_account.chats.includes(:car).order(created_at: :desc).limit(limit)
+    chats = chats.where(car_id: params[:car_id].to_s) if params[:car_id].present?
     if params[:before].present?
       before = Time.zone.parse(params[:before].to_s)
       chats = chats.where(created_at: ...before) if before
     end
 
-    render json: chats.as_json(include: :car), status: :ok
+    render json: summaries(chats), status: :ok
   rescue ArgumentError
     render json: { error: "Invalid before parameter" }, status: :unprocessable_entity
   end
@@ -102,6 +104,14 @@ class Api::V1::ChatsController < ApplicationController
   end
 
   private
+
+  # Chats for a list, each with its car and the verdict of its diagnosis: safe,
+  # caution, stop, or nil while there is no diagnosis.
+  def summaries(chats)
+    verdicts = Message.where(chat_id: chats.map(&:id)).where.not(diagnosis: nil)
+      .pluck(:chat_id, Arel.sql("diagnosis->>'drive_safety'")).to_h
+    chats.map { |chat| chat.as_json(include: :car).merge("drive_safety" => verdicts[chat.id]) }
+  end
 
   # Whether the chat page offers, opens or leaves out the Shop Report.
   def shop_report_state(chat)

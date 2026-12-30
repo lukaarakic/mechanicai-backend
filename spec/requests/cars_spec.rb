@@ -37,6 +37,20 @@ RSpec.describe 'Cars API', type: :request do
     end
   end
 
+  describe 'PATCH /api/v1/cars/:id' do
+    it 'saves the picked body type' do
+      patch "/api/v1/cars/#{car.id}", headers: headers, params: { car: { body_type: 'hatchback' } }
+
+      expect(json_body['body_type']).to eq('hatchback')
+    end
+
+    it 'rejects an unknown body type' do
+      patch "/api/v1/cars/#{car.id}", headers: headers, params: { car: { body_type: 'boat' } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+    end
+  end
+
   describe "POST /api/v1/cars" do
     let(:valid_params) do
       { car: { make: "Toyota", model: "Corolla", year: 2020, power: 110, size: 2000 } }

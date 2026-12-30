@@ -54,6 +54,6 @@ class Api::V1::CarsController < ApplicationController
   private
 
   def car_params
-    params.expect(car: [ :make, :model, :year, :power, :size ])
+    params.expect(car: [ :make, :model, :year, :power, :size, :body_type ])
   end
 end

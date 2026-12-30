@@ -8,6 +8,7 @@ Rails.application.routes.draw do
       patch "update-user", to: "users#update_user"
       resources :cars
       resources :chats, only: [ :index, :create, :destroy, :show ] do
+        get :latest, on: :collection
         resources :messages, only: [ :create ]
       end
 

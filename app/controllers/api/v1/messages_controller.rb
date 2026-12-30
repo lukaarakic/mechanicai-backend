@@ -43,7 +43,7 @@ class Api::V1::MessagesController < ApplicationController
     render json: { error: e.message }, status: :unprocessable_entity
   rescue StandardError => e
     Rails.logger.error("Message creation failed for account=#{rodauth.account_id}: #{e.class} #{e.message}")
-    render json: { error: "Unable to process message" }, status: :internal_server_error
+    render json: { error: "We couldn't get an answer just now. Your message wasn't counted, so please try again." }, status: :internal_server_error
   end
 
   private

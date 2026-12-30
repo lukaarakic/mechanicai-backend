@@ -170,6 +170,27 @@ RSpec.describe 'Chat' do
     end
   end
 
+  describe 'GET /api/v1/chats/latest' do
+    it 'returns only the newest chat, on the free plan too' do
+      allow_any_instance_of(ApplicationController).to receive(:is_subscribed).and_return(false)
+      create(:chat, account: account, car: car, created_at: 1.day.ago)
+      newest = create(:chat, account: account, car: car)
+      create(:chat)
+
+      get '/api/v1/chats/latest', headers: headers
+
+      expect(json_body['id']).to eq(newest.id)
+      expect(json_body['car']['make']).to eq(car.make)
+    end
+
+    it 'returns null without chats' do
+      get '/api/v1/chats/latest', headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to eq('null')
+    end
+  end
+
   describe 'GET /api/v1/chats/:id' do
     it 'returns 401 when unauthenticated' do
       chat

@@ -170,7 +170,8 @@ class DiagnosticMessageService
 
   def build_prompt(user_message_count)
     car = @chat.car
-    car_info = "#{car.year} #{car.make} #{car.model}, #{car.size}cc, #{car.power}hp"
+    # Engine size and power are optional (electric cars, or the owner doesn't know).
+    car_info = [ vehicle_label, car.size && "#{car.size}cc", car.power && "#{car.power}hp" ].compact.join(", ")
 
     case user_message_count
     when 0

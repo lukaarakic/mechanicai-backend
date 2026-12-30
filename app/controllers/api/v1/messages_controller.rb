@@ -1,5 +1,7 @@
 class Api::V1::MessagesController < ApplicationController
   MAX_CONTENT_LENGTH = 4000
+  # Longer than the OpenAI timeout; only matters if the process dies mid-reply.
+  REPLY_LOCK_TTL = 2.minutes
 
   def create
     chat = current_account.chats.find(params[:chat_id])
@@ -15,12 +17,24 @@ class Api::V1::MessagesController < ApplicationController
       return
     end
 
-    if !is_subscribed && chat.free_messages_remaining.zero?
-      render json: { error: "Free chats are limited to #{Chat::FREE_USER_MESSAGES_PER_CHAT} messages. Upgrade to Pro to keep asking." }, status: :forbidden
+    # One reply at a time, so parallel requests can't all pass the free limit
+    # before any of them is saved.
+    unless Rails.cache.write(reply_lock_key(chat), true, unless_exist: true, expires_in: REPLY_LOCK_TTL)
+      render json: { error: "Still answering your last message. Please wait a moment." }, status: :conflict
       return
     end
 
-    ai_message = DiagnosticMessageService.new(chat, is_subscribed).call(content)
+    begin
+      if !is_subscribed && chat.free_messages_remaining.zero?
+        render json: { error: "Free chats are limited to #{Chat::FREE_USER_MESSAGES_PER_CHAT} messages. Upgrade to Pro to keep asking." }, status: :forbidden
+        return
+      end
+
+      ai_message = DiagnosticMessageService.new(chat, is_subscribed).call(content)
+    ensure
+      Rails.cache.delete(reply_lock_key(chat))
+    end
+
     render json: ai_message, status: :created
 
   rescue ActiveRecord::RecordNotFound
@@ -34,10 +48,14 @@ class Api::V1::MessagesController < ApplicationController
 
   private
 
-  def message_content
-    return params.expect(:content).to_s.strip if params.key?(:content)
+  def reply_lock_key(chat)
+    "chat-reply/#{chat.id}"
+  end
 
-    params.expect(message: [ :content ])[:content].to_s.strip
+  # Postgres can't store null bytes, so drop them before paying for a reply.
+  def message_content
+    content = params.key?(:content) ? params.expect(:content) : params.expect(message: [ :content ])[:content]
+    content.to_s.delete("\u0000").strip
   rescue ActionController::ParameterMissing
     nil
   end

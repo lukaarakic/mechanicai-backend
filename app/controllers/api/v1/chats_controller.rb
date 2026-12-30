@@ -30,6 +30,7 @@ class Api::V1::ChatsController < ApplicationController
     rescue StandardError
       # Don't leave an empty chat behind or count it against the free quota.
       chat.destroy
+      current_account.uncount_chat!
       raise
     end
 
@@ -95,7 +96,7 @@ class Api::V1::ChatsController < ApplicationController
   end
 
   def chat_message_content
-    chat_params[:message].to_s.strip
+    chat_params[:message].to_s.delete("\u0000").strip
   end
 
   def free_limit_reached?

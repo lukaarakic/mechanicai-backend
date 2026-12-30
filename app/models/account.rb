@@ -14,6 +14,9 @@ class Account < ApplicationRecord
   validates :distance_unit, inclusion: { in: DISTANCE_UNITS }
   validates :avatar, format: { with: AVATAR_URL_FORMAT }, allow_blank: true
 
+  # A page path on our own site, without query string.
+  SIGNUP_PATH_FORMAT = %r{\A/[a-z0-9/-]{0,99}\z}
+
   FREE_CHATS_PER_MONTH = 3
 
   def subscribed?

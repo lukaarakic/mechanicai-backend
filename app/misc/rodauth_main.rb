@@ -134,6 +134,13 @@ class RodauthMain < Rodauth::Rails::Auth
     #   throw_error_status(422, "name", "must be present") if param("name").empty?
     # end
 
+    # Remember which page the signup came from (see SignupFunnel). It's only a
+    # statistic, so an unexpected value is dropped rather than rejected.
+    before_create_account do
+      path = param_or_nil("signup_path")
+      account[:signup_path] = path if path&.match?(Account::SIGNUP_PATH_FORMAT)
+    end
+
     # Perform additional actions after the account is created.
     # after_create_account do
     #   Profile.create!(account_id: account_id, name: param("name"))

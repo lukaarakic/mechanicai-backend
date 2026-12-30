@@ -1,13 +1,18 @@
 class Api::V1::CarsController < ApplicationController
   def create
-    if !is_subscribed && current_account.cars.count >= 1
-      render json: { error: "Upgrade to Pro plan to add more cars" }, status: :unprocessable_entity
-      return
-    end
-
     car = current_account.cars.new(car_params)
 
-    if car.save
+    # Lock the account so parallel requests can't both pass the free limit.
+    limit_reached = current_account.with_lock do
+      next true if !is_subscribed && current_account.cars.count >= 1
+
+      car.save
+      false
+    end
+
+    if limit_reached
+      render json: { error: "Upgrade to Pro plan to add more cars" }, status: :unprocessable_entity
+    elsif car.persisted?
       render json: car, status: :created
     else
       render json: { error: car.errors }, status: :unprocessable_entity

@@ -22,7 +22,7 @@ class Rack::Attack
 
   # Account id from a valid JWT, falling back to the client IP.
   def self.account_or_ip(request)
-    token = request.get_header("HTTP_AUTHORIZATION").to_s.delete_prefix("Bearer ").strip
+    token = request.get_header("HTTP_AUTHORIZATION").to_s.sub(/\ABearer:?\s+/, "").strip
     if token.present? && (secret = ENV["JWT_SECRET"].presence)
       payload = JWT.decode(token, secret, true, algorithm: "HS256").first
       return "account:#{payload["account_id"]}" if payload["account_id"]
@@ -33,18 +33,23 @@ class Rack::Attack
   end
 
   def self.login_param(request)
-    return unless request.media_type == "application/json"
+    # Same check as the Rodauth JSON parser, so no accepted body skips the limit.
+    return unless request.content_type.to_s.match?(%r{\Aapplication/json\b}i)
 
     body = request.body.read
     request.body.rewind
-    JSON.parse(body)["email"].to_s.downcase.strip.presence
+    params = JSON.parse(body)
+    return unless params.is_a?(Hash)
+
+    params["email"].to_s.downcase.strip.presence
   rescue JSON::ParserError
     nil
   end
 
   AUTH_PATHS = %r{\A/api/v1/(login|register|reset-password-request|reset-password|verify-account|verify-account-resend)\z}
   SENSITIVE_ACCOUNT_PATHS = %r{\A/api/v1/(change-password|close-account)\z}
-  AI_PATHS = %r{\A/api/v1/chats(/[^/]+/messages)?\z}
+  # Rails also routes these with a format suffix (/api/v1/chats.json).
+  AI_PATHS = %r{\A/api/v1/chats(/[^/]+/messages)?(\.[^/]*)?\z}
 
   throttle("api/client", limit: 300, period: 5.minutes) do |request|
     account_or_ip(request) if request.path.start_with?("/api/v1")

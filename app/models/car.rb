@@ -6,6 +6,9 @@ class Car < ApplicationRecord
   belongs_to :account
   has_many :chats, dependent: :destroy
 
+  # Postgres can't store null bytes.
+  normalizes :make, :model, with: ->(value) { value.delete("\u0000") }
+
   validates :make,  presence: true, length: { maximum: 50 }
   validates :model, presence: true, length: { maximum: 50 }
   validates :year,  presence: true, numericality: { only_integer: true, greater_than: 1885, less_than_or_equal_to: ->(_) { Date.current.year + 1 } }

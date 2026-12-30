@@ -19,7 +19,7 @@ class Api::V1::MessagesController < ApplicationController
 
     # One reply at a time, so parallel requests can't all pass the free limit
     # before any of them is saved.
-    unless Rails.cache.write(reply_lock_key(chat), true, unless_exist: true, expires_in: REPLY_LOCK_TTL)
+    unless chat.take_cache_lock(reply_lock_key(chat), expires_in: REPLY_LOCK_TTL)
       render json: { error: "Still answering your last message. Please wait a moment." }, status: :conflict
       return
     end

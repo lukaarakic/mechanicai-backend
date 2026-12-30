@@ -94,6 +94,36 @@ class RodauthMain < Rodauth::Rails::Auth
       return_json_response
     end
 
+    auth_class_eval do
+      # Read parameters from the JSON body only. An email in the query string
+      # would get past the limit on guesses per email (see Rack::Attack).
+      def raw_param(key)
+        body = request.POST
+        body[key] if body.is_a?(Hash)
+      end
+
+      # Someone else can sign up with an address before its owner does. If the
+      # first password stayed, the owner would verify an account that a stranger
+      # can log in to, so until the address is verified the latest signup's
+      # password counts.
+      def new_account(login)
+        replace_unverified_password(login)
+        super
+      end
+
+      private
+
+      def replace_unverified_password(login)
+        unverified = db[accounts_table].where(login_column => login, account_status_column => account_unverified_status_value)
+        return if unverified.empty?
+
+        password = param(password_param)
+        return unless password == param(password_confirm_param) && password_meets_requirements?(password)
+
+        unverified.update(account_password_hash_column => password_hash(password))
+      end
+    end
+
     # ==> Emails
     create_verify_account_email do
       AuthMailer.verify_account(to: email_to, from: email_from, link: verify_account_email_link)

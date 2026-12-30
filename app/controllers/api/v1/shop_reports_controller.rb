@@ -25,7 +25,7 @@ class Api::V1::ShopReportsController < ApplicationController
     return render_error("Buy the Shop Report first.", :forbidden) unless report.accessible?
 
     lock = "shop-report/#{report.id}"
-    unless Rails.cache.write(lock, true, unless_exist: true, expires_in: WRITE_LOCK_TTL)
+    unless report.take_cache_lock(lock, expires_in: WRITE_LOCK_TTL)
       return render_error("Your report is already being written. Please wait a moment.", :conflict)
     end
 
@@ -82,7 +82,7 @@ class Api::V1::ShopReportsController < ApplicationController
 
   # Anyone with the link. Leaves out the account, the chat and the quote as typed.
   def shared
-    token = params[:token].to_s
+    token = params[:token].to_s.delete("\u0000")
     report = ShopReport.where.not(content: nil).find_by(share_token: token) if token.present?
     return render_error("Report not found", :not_found) unless report
 

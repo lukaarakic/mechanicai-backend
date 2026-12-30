@@ -41,7 +41,7 @@ class Rack::Attack
     params = JSON.parse(body)
     return unless params.is_a?(Hash)
 
-    params["email"].to_s.downcase.strip.presence
+    params["email"].to_s.scrub("").downcase.strip.presence
   rescue JSON::ParserError
     nil
   end
@@ -56,6 +56,12 @@ class Rack::Attack
   GUEST_AI_CALLS_PER_DAY = Integer(ENV.fetch("GUEST_AI_CALLS_PER_DAY", 500))
   # Rails also routes these with a format suffix (/api/v1/chats.json).
   AI_PATHS = %r{\A/api/v1/chats(/[^/]+/(messages|shop_report))?(\.[^/]*)?\z}
+
+  # The largest real request is a 4000-character message, so refuse big bodies
+  # before anything parses them and uses up the server's memory.
+  MAX_BODY_BYTES = 1.megabyte
+
+  blocklist("oversized body") { |request| request.content_length.to_i > MAX_BODY_BYTES }
 
   throttle("api/client", limit: 300, period: 5.minutes) do |request|
     account_or_ip(request) if request.path.start_with?("/api/v1")
@@ -94,6 +100,10 @@ class Rack::Attack
 
   throttle("guest/total", limit: ->(_request) { GUEST_AI_CALLS_PER_DAY }, period: 1.day) do |request|
     "all" if request.post? && request.path.match?(GUEST_AI_PATHS)
+  end
+
+  self.blocklisted_responder = lambda do |_request|
+    [ 413, { "Content-Type" => "application/json" }, [ { error: "That request is too large." }.to_json ] ]
   end
 
   self.throttled_responder = lambda do |_request|

@@ -101,7 +101,7 @@
 Ensure you have the following installed:
 - **Ruby 3.4.0+**
 - **Bundler** (`gem install bundler`)
-- **Docker Desktop** (for PostgreSQL)
+- **PostgreSQL 14+** (installed directly, or in Docker)
 - **OpenAI API Key**
 
 ### 2. Clone & Install Dependencies
@@ -110,15 +110,32 @@ git clone https://github.com/lukaarakic/mechanicai-backend.git
 cd mechanicai-backend
 bundle install
 ```
-### 3. Database Setup (Docker)
-Run the PostgreSQL container. If you already have a container named `mechanicai-db`, remove it first with `docker rm -f mechanicai-db`.
+### 3. Database Setup
+The app needs PostgreSQL (it uses `citext`, `jsonb` and native UUIDs, so SQLite will not work).
+
+**Installed directly (lightest, Ubuntu / Linux Mint).** If you used the Docker database before, run `docker stop mechanicai-db` first so that port 5432 is free. Its data stays in the container.
+
+```bash
+sudo apt install postgresql libpq-dev
+sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'postgres'"
+
+# Low-memory settings for a laptop
+sudo cp config/postgres-light.conf /etc/postgresql/*/main/conf.d/
+sudo systemctl restart postgresql
+```
+
+Optional: `sudo systemctl disable postgresql` stops it from starting with the computer. Start it when you work with `sudo systemctl start postgresql`.
+
+**In Docker (Windows / macOS, or if you prefer it).** This uses the same settings file:
 
 ```bash
 docker run --name mechanicai-db \
   -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_USER=postgres \
-  -p 5432:5432 \
-  -d postgres:16
+  -p 127.0.0.1:5432:5432 \
+  -v "$PWD/config/postgres-light.conf:/etc/postgres-light.conf:ro" \
+  -v mechanicai-db-data:/var/lib/postgresql/data \
+  -d postgres:16-alpine \
+  postgres -c config_file=/etc/postgres-light.conf -c listen_addresses='*'
 ```
 
 ### 4. Configuration & Secrets
@@ -136,12 +153,12 @@ EDITOR="nano" rails credentials:edit
 
 ### 5. Initialize Database
 ```
-rails db:create
-rails db:migrate
+bin/rails db:prepare
 ```
 ### 6. Launch the API
+The frontend uses port 3000, so run the API on 3001:
 ```
-rails s
+PORT=3001 bin/dev
 ```
 
-The API will be live at http://localhost:3000. You can verify it's running by visiting http://localhost:3000/up in your browser.
+The API will be live at http://localhost:3001. You can verify it's running by visiting http://localhost:3001/up in your browser.

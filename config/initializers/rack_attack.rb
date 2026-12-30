@@ -92,7 +92,7 @@ class Rack::Attack
     client_ip(request) if request.post? && request.path.match?(GUEST_AI_PATHS)
   end
 
-  throttle("guest/total", limit: GUEST_AI_CALLS_PER_DAY, period: 1.day) do |request|
+  throttle("guest/total", limit: ->(_request) { GUEST_AI_CALLS_PER_DAY }, period: 1.day) do |request|
     "all" if request.post? && request.path.match?(GUEST_AI_PATHS)
   end
 

@@ -204,6 +204,20 @@ RSpec.describe 'Guest chat', type: :request do
       expect(response).to have_http_status(:too_many_requests)
     end
 
+    it 'caps the AI calls of all visitors together, whatever their IP' do
+      stub_const('Rack::Attack::INTERNAL_SECRET', 'shared-secret')
+      stub_const('Rack::Attack::GUEST_AI_CALLS_PER_DAY', 3)
+
+      statuses = (1..6).map do |i|
+        post '/api/v1/guest_chat', params: { car: car, message: 'Brakes squeal' }, as: :json,
+          headers: { 'X-Client-IP' => "203.0.113.#{i}", 'X-Internal-Secret' => 'shared-secret' }
+        response.status
+      end
+
+      expect(statuses).to eq([ 201, 201, 201, 429, 429, 429 ])
+      expect(client).to have_received(:chat).exactly(3).times
+    end
+
     it 'cannot be avoided by writing the path differently' do
       5.times { start }
 

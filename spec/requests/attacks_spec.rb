@@ -2,48 +2,66 @@ require 'rails_helper'
 
 # Attacks that worked in the security test of 2026-12-30.
 RSpec.describe 'Attacks', type: :request do
+  include ActiveJob::TestHelper
+
   let(:json) { { 'CONTENT_TYPE' => 'application/json' } }
 
   def login(email, password) = post('/api/v1/login', params: { email: email, password: password }, as: :json)
 
-  describe "signing up with someone else's email before they do" do
-    def register(password, confirm: password)
-      post '/api/v1/register', params: { email: 'owner@example.com', password: password, 'password-confirm': confirm }, as: :json
+  describe 'two signups with the same email' do
+    let(:email) { 'owner@example.com' }
+
+    def register(password)
+      post '/api/v1/register', params: { email: email, password: password, 'password-confirm': password }, as: :json
     end
 
-    def verify
-      Account.find_by!(email: 'owner@example.com').verified!
+    def verify(**params)
+      mail = ActionMailer::Base.deliveries.reverse.find { |m| m.to == [ email ] }
+      key = mail.text_part.decoded[/key=([\w-]+)/, 1]
+      post '/api/v1/verify-account', params: { key: key, **params }, as: :json
     end
 
-    it "doesn't leave the stranger's password on the account" do
+    around { |example| perform_enqueued_jobs { example.run } }
+
+    it 'lets only the owner of the address choose the password, whoever signed up first' do
+      %w[first-password second-password].each { |password| register(password) }
+
+      verify
+      expect(response).to have_http_status(422)
+      expect(json_body['field-error'].first).to eq('password')
+      expect(Account.find_by!(email: email)).to be_unverified
+
+      verify(password: 'chosen-password', 'password-confirm': 'typo-password')
+      expect(json_body['field-error'].first).to eq('password-confirm')
+      verify(password: 'short', 'password-confirm': 'short')
+      expect(response).to have_http_status(422)
+
+      verify(password: 'chosen-password', 'password-confirm': 'chosen-password')
+      expect(response).to have_http_status(:ok)
+      expect(response.headers['Authorization']).to be_present
+
+      %w[first-password second-password].each do |password|
+        login(email, password)
+        expect(response).to have_http_status(:unauthorized)
+      end
+      login(email, 'chosen-password')
+      expect(response).to have_http_status(:ok)
+    end
+
+    it 'verifies without a question when both signups used the same password' do
+      2.times { register('owner-password') }
+      verify
+      expect(response).to have_http_status(:ok)
+    end
+
+    it 'leaves a verified account alone' do
+      register('owner-password')
+      verify
       register('stranger-password')
-      register('owner-password')
-      expect(response).to have_http_status(:forbidden)
-      verify
 
-      login('owner@example.com', 'stranger-password')
-      expect(response).to have_http_status(:unauthorized)
-      login('owner@example.com', 'owner-password')
+      login(email, 'owner-password')
       expect(response).to have_http_status(:ok)
-    end
-
-    it 'never changes the password of a verified account' do
-      register('owner-password')
-      verify
-      register('stranger-password')
-
-      login('owner@example.com', 'owner-password')
-      expect(response).to have_http_status(:ok)
-    end
-
-    it 'keeps the password when the new one is invalid' do
-      register('owner-password')
-      register('short')
-      register('other-password', confirm: 'different')
-      verify
-
-      login('owner@example.com', 'owner-password')
-      expect(response).to have_http_status(:ok)
+      expect(Account.find_by!(email: email).password_contested).to be(false)
     end
   end
 

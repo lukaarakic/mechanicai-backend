@@ -3,6 +3,7 @@ Rails.application.routes.draw do
 
   namespace :api do
     namespace :v1 do
+      get "caller", to: "caller#show"
       get "current-user", to: "users#current_user"
       patch "onboard", to: "users#onboard"
       patch "update-user", to: "users#update_user"

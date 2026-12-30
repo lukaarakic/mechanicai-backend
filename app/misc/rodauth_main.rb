@@ -114,25 +114,37 @@ class RodauthMain < Rodauth::Rails::Auth
         body[key] if body.is_a?(Hash)
       end
 
-      # Someone else can sign up with an address before its owner does. If the
-      # first password stayed, the owner would verify an account that a stranger
-      # can log in to, so until the address is verified the latest signup's
-      # password counts.
+      # Anyone can sign up with an address they don't own. If a second signup
+      # uses another password, nothing says which one is the owner's, so the
+      # owner chooses it when verifying (see before_verify_account).
       def new_account(login)
-        replace_unverified_password(login)
+        contest_password(login)
         super
       end
 
       private
 
-      def replace_unverified_password(login)
+      def contest_password(login)
         unverified = db[accounts_table].where(login_column => login, account_status_column => account_unverified_status_value)
-        return if unverified.empty?
+        hash = unverified.get(account_password_hash_column)
+        return if hash.nil? || password_hash_match?(hash, param(password_param))
 
+        unverified.update(password_contested: true)
+      end
+    end
+
+    # Whoever holds the emailed key owns the address. The row lock makes a signup
+    # that arrives at the same moment wait, and then find a verified account.
+    before_verify_account do
+      row = db[accounts_table].where(account_id_column => account_id)
+      if row.for_update.get(:password_contested)
         password = param(password_param)
-        return unless password == param(password_confirm_param) && password_meets_requirements?(password)
+        throw_error_status(422, password_param, "Choose a password") if password.empty?
+        throw_error_status(422, password_confirm_param, passwords_do_not_match_message) if password != param(password_confirm_param)
+        throw_error_status(422, password_param, password_does_not_meet_requirements_message) unless password_meets_requirements?(password)
 
-        unverified.update(account_password_hash_column => password_hash(password))
+        set_password(password)
+        row.update(password_contested: false)
       end
     end
 

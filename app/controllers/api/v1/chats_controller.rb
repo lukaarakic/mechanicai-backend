@@ -43,7 +43,7 @@ class Api::V1::ChatsController < ApplicationController
     render json: { error: e.message }, status: :unprocessable_entity
   rescue StandardError => e
     Rails.logger.error("Chat creation failed for account=#{rodauth.account_id}: #{e.class} #{e.message}")
-    render json: { error: "Unable to create chat. Please try again." }, status: :internal_server_error
+    render json: { error: "We couldn't get an answer just now. This didn't use up a diagnostic, so please try again." }, status: :internal_server_error
   end
 
   def show
@@ -55,6 +55,13 @@ class Api::V1::ChatsController < ApplicationController
     }, status: :ok
   rescue ActiveRecord::RecordNotFound
     render json: { error: "Chat not found" }, status: :not_found
+  end
+
+  # The most recent chat, on every plan, so nobody loses a diagnosis they were in
+  # the middle of. The full history stays a Pro feature.
+  def latest
+    chat = current_account.chats.includes(:car).order(created_at: :desc).first
+    render json: chat.as_json(include: :car), status: :ok
   end
 
   # History is a Pro feature. Paginate with ?before=<created_at of last item>.

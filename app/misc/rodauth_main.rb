@@ -184,6 +184,11 @@ class RodauthMain < Rodauth::Rails::Auth
       AccountClosure.new(Account.find(account_id)).scrub_data!
     end
 
+    # Rodauth waits 5 minutes before it sends either email again, which is a long
+    # time to be stuck when the first one didn't arrive.
+    verify_account_skip_resend_email_within 60
+    reset_password_skip_resend_email_within 60
+
     # ==> Deadlines
     # Change default deadlines for some actions.
     # verify_account_grace_period 3.days.to_i

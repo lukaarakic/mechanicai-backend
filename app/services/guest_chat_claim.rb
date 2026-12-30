@@ -72,7 +72,7 @@ class GuestChatClaim
   # If this fails the chat stays open at the last question, so the user can
   # answer it again.
   def answer(chat, content)
-    DiagnosticMessageService.new(chat, @account.subscribed?).call(content)
+    @account.count_pro_message { DiagnosticMessageService.new(chat, @account.subscribed?).call(content) }
   rescue StandardError => e
     Rails.logger.error("Diagnosis after signup failed for chat=#{chat.id}: #{e.class} #{e.message}")
   end

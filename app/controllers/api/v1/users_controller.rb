@@ -44,6 +44,7 @@ class Api::V1::UsersController < ApplicationController
     current_account.as_json(only: [ :id, :first_name, :last_name, :email, :avatar, :onboarding_done, :distance_unit ]).merge(
       subscribed: is_subscribed,
       free_chats_remaining: is_subscribed ? nil : current_account.free_chats_remaining,
+      pro_messages_remaining: is_subscribed ? current_account.pro_messages_remaining : nil,
       guest_chat_waiting: GuestChatClaim.waiting_for(current_account).present?
     )
   end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "pg_catalog.plpgsql"
@@ -56,6 +56,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
     t.datetime "created_at", default: -> { "CURRENT_TIMESTAMP" }
     t.integer "monthly_chats_count", default: 0, null: false
     t.date "monthly_chats_month"
+    t.datetime "offer_viewed_at"
+    t.datetime "report_bought_at"
+    t.integer "pro_messages_count", default: 0, null: false
+    t.date "pro_messages_month"
     t.index ["email"], name: "index_accounts_on_email", unique: true, where: "(status = ANY (ARRAY[1, 2]))"
     t.check_constraint "email ~ '^[^,;@ \r\n]+@[^,@; \r\n]+.[^,@; \r\n]+$'::citext", name: "valid_email"
   end
@@ -206,6 +210,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
     t.datetime "updated_at", null: false
   end
 
+  create_table "shop_reports", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "chat_id", null: false
+    t.string "checkout_transaction_id"
+    t.string "paid_transaction_id"
+    t.datetime "purchased_at"
+    t.text "quote"
+    t.jsonb "content"
+    t.integer "generations", default: 0, null: false
+    t.string "share_token"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["chat_id"], name: "index_shop_reports_on_chat_id", unique: true
+    t.index ["checkout_transaction_id"], name: "index_shop_reports_on_checkout_transaction_id", unique: true
+    t.index ["share_token"], name: "index_shop_reports_on_share_token", unique: true
+  end
+
   create_table "solid_cache_entries", force: :cascade do |t|
     t.binary "key", null: false
     t.binary "value", null: false
@@ -351,6 +371,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
   add_foreign_key "pay_charges", "pay_subscriptions", column: "subscription_id"
   add_foreign_key "pay_payment_methods", "pay_customers", column: "customer_id"
   add_foreign_key "pay_subscriptions", "pay_customers", column: "customer_id"
+  add_foreign_key "shop_reports", "chats", on_delete: :cascade
   add_foreign_key "solid_queue_blocked_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_claimed_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_failed_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade

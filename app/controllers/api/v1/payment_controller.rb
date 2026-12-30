@@ -22,8 +22,8 @@ class Api::V1::PaymentController < ApplicationController
   end
 
   def subscribe
-    # First click on "Upgrade", counted even if Paddle then fails (see SignupFunnel).
-    current_account.update_columns(checkout_started_at: Time.current) if current_account.checkout_started_at.nil?
+    # First click on a price, counted even if Paddle then fails (see SignupFunnel).
+    current_account.record_first(:checkout_started_at)
 
     processor = current_account.payment_processor
 
@@ -37,10 +37,7 @@ class Api::V1::PaymentController < ApplicationController
       return render json: { error: "Your last payment didn't go through. Update your card using the link in Paddle's email, or contact support." }, status: :unprocessable_entity
     end
 
-    release_customer_of_closed_accounts unless processor.processor_id?
-    processor.api_record
-
-    render json: { customer_id: processor.processor_id }
+    render json: { customer_id: current_account.paddle_customer!.processor_id }
   rescue StandardError => e
     Rails.logger.error("Payment subscribe failed for account=#{rodauth.account_id}: #{e.class} #{e.message}")
     render json: { error: "Unable to start subscription" }, status: :internal_server_error
@@ -70,13 +67,5 @@ class Api::V1::PaymentController < ApplicationController
   rescue StandardError => e
     Rails.logger.warn("Payment update link failed for account=#{rodauth.account_id}: #{e.class} #{e.message}")
     nil
-  end
-
-  # Paddle has one customer per email. Someone who closed their account and
-  # signed up again gets the same one, which their old account still holds.
-  def release_customer_of_closed_accounts
-    closed = Account.closed.where(email: current_account.email).select(:id)
-    Pay::Customer.where(processor: "paddle_billing", owner_type: "Account", owner_id: closed)
-      .update_all(processor_id: nil)
   end
 end

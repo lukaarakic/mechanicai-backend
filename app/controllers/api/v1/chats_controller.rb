@@ -26,7 +26,7 @@ class Api::V1::ChatsController < ApplicationController
     end
 
     begin
-      ai_message = ::DiagnosticMessageService.new(chat, is_subscribed).call(content)
+      ai_message = current_account.count_pro_message { ::DiagnosticMessageService.new(chat, is_subscribed).call(content) }
     rescue StandardError
       # Don't leave an empty chat behind or count it against the free quota.
       chat.destroy
@@ -39,6 +39,8 @@ class Api::V1::ChatsController < ApplicationController
     render json: { error: "Car not found" }, status: :not_found
   rescue ActiveRecord::RecordInvalid => e
     render json: { error: e.record.errors.full_messages.to_sentence }, status: :unprocessable_entity
+  rescue Account::MonthlyLimitError => e
+    render json: { error: e.message }, status: :forbidden
   rescue DiagnosticMessageService::OffTopicError => e
     render json: { error: e.message }, status: :unprocessable_entity
   rescue StandardError => e
@@ -51,7 +53,9 @@ class Api::V1::ChatsController < ApplicationController
     render json: {
       chat: chat.slice(:id, :category, :title),
       messages: chat.messages.as_json(only: [ :id, :role, :content, :diagnosis, :created_at ]),
-      messages_remaining: is_subscribed ? nil : chat.free_messages_remaining
+      messages_remaining: chat.messages_remaining,
+      plan: chat.plan,
+      shop_report: shop_report_state(chat)
     }, status: :ok
   rescue ActiveRecord::RecordNotFound
     render json: { error: "Chat not found" }, status: :not_found
@@ -98,6 +102,14 @@ class Api::V1::ChatsController < ApplicationController
   end
 
   private
+
+  # Whether the chat page offers, opens or leaves out the Shop Report.
+  def shop_report_state(chat)
+    return unless chat.diagnosis
+
+    { access: chat.paid?, ready: chat.shop_report&.content.present?, for_sale: ShopReport.for_sale? }
+  end
+
   def chat_params
     params.expect(chat: [ :car_id, :message ])
   end

@@ -10,7 +10,16 @@ Rails.application.routes.draw do
       resources :chats, only: [ :index, :create, :destroy, :show ] do
         get :latest, on: :collection
         resources :messages, only: [ :create ]
+        resource :shop_report, only: [ :show, :create ] do
+          post :checkout
+          post :confirm
+          post :share
+          delete :share, action: :unshare
+        end
       end
+      get "shop_reports", to: "shop_reports#index"
+      get "shared_reports/:token", to: "shop_reports#shared"
+      post "offer-viewed", to: "shop_reports#offer_viewed"
 
       resource :guest_chat, only: [ :show, :create ] do
         post :message

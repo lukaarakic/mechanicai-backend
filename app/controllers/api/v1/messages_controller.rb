@@ -25,12 +25,12 @@ class Api::V1::MessagesController < ApplicationController
     end
 
     begin
-      if !is_subscribed && chat.free_messages_remaining.zero?
-        render json: { error: "Free chats are limited to #{Chat::FREE_USER_MESSAGES_PER_CHAT} messages. Upgrade to Pro to keep asking." }, status: :forbidden
+      if !is_subscribed && chat.messages_remaining.zero?
+        render json: { error: limit_message(chat) }, status: :forbidden
         return
       end
 
-      ai_message = DiagnosticMessageService.new(chat, is_subscribed).call(content)
+      ai_message = current_account.count_pro_message { DiagnosticMessageService.new(chat, chat.paid?).call(content) }
     ensure
       Rails.cache.delete(reply_lock_key(chat))
     end
@@ -39,6 +39,8 @@ class Api::V1::MessagesController < ApplicationController
 
   rescue ActiveRecord::RecordNotFound
     render json: { error: "Chat not found" }, status: :not_found
+  rescue Account::MonthlyLimitError => e
+    render json: { error: e.message }, status: :forbidden
   rescue DiagnosticMessageService::OffTopicError => e
     render json: { error: e.message }, status: :unprocessable_entity
   rescue StandardError => e
@@ -47,6 +49,14 @@ class Api::V1::MessagesController < ApplicationController
   end
 
   private
+
+  def limit_message(chat)
+    if chat.plan == "report"
+      "You've used the #{ShopReport::FOLLOW_UPS} follow-up questions that come with your Shop Report."
+    else
+      "Free chats are limited to #{Chat::FREE_USER_MESSAGES_PER_CHAT} messages. Get a Shop Report or Pro to keep asking."
+    end
+  end
 
   def reply_lock_key(chat)
     "chat-reply/#{chat.id}"

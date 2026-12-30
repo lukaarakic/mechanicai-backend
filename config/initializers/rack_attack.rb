@@ -55,7 +55,7 @@ class Rack::Attack
   # run up the OpenAI bill. 0 turns the questions before signup off.
   GUEST_AI_CALLS_PER_DAY = Integer(ENV.fetch("GUEST_AI_CALLS_PER_DAY", 500))
   # Rails also routes these with a format suffix (/api/v1/chats.json).
-  AI_PATHS = %r{\A/api/v1/chats(/[^/]+/messages)?(\.[^/]*)?\z}
+  AI_PATHS = %r{\A/api/v1/chats(/[^/]+/(messages|shop_report))?(\.[^/]*)?\z}
 
   throttle("api/client", limit: 300, period: 5.minutes) do |request|
     account_or_ip(request) if request.path.start_with?("/api/v1")

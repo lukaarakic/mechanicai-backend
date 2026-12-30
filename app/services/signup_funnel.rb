@@ -2,7 +2,7 @@
 # grouped by the page they signed up from. Each stage counts accounts, not
 # events. Closed accounts are left out because their diagnostics are deleted.
 class SignupFunnel
-  STAGES = %i[signed_up verified diagnosed upgrade_clicked paid].freeze
+  STAGES = %i[signed_up verified diagnosed offer_viewed upgrade_clicked bought_report bought_yearly].freeze
   UNKNOWN_PATH = "(unknown)".freeze
 
   # since: nil also includes accounts from before signup dates were recorded.
@@ -30,12 +30,15 @@ class SignupFunnel
       signed_up: @accounts,
       verified: @accounts.where(status: :verified),
       diagnosed: @accounts.where(id: Chat.joins(:messages).where.not(messages: { diagnosis: nil }).select(:account_id)),
+      offer_viewed: @accounts.where.not(offer_viewed_at: nil),
       upgrade_clicked: @accounts.where.not(checkout_started_at: nil),
-      paid: @accounts.where(id: paid_account_ids)
+      bought_report: @accounts.where.not(report_bought_at: nil),
+      bought_yearly: @accounts.where(id: subscriber_ids)
     }
   end
 
-  def paid_account_ids
-    Pay::Customer.where(owner_type: "Account", id: Pay::Charge.select(:customer_id)).select(:owner_id)
+  # Everyone who ever had a subscription. The yearly plan is the only one sold.
+  def subscriber_ids
+    Pay::Customer.where(owner_type: "Account", id: Pay::Subscription.select(:customer_id)).select(:owner_id)
   end
 end

@@ -15,9 +15,6 @@ module DiagnosisReport
   MAX_CAUSES = 4
   MAX_STEPS = 8
   MAX_COSTS = 5
-  MAX_PRICE = 50_000
-  SHORT_TEXT = 120
-  LONG_TEXT = 600
 
   DRIVE_SAFETY_LABELS = {
     "safe" => "Safe to drive for now",
@@ -31,12 +28,35 @@ module DiagnosisReport
     "no" => "Leave this one to a mechanic"
   }.freeze
 
-  def self.string(description) = { type: "string", description: description }
-  def self.enum(values, description) = { type: "string", enum: values, description: description }
+  # Building and cleaning model output, shared with ShopReportContent.
+  module Fields
+    MAX_PRICE = 50_000
+    SHORT_TEXT = 120
+    LONG_TEXT = 600
 
-  def self.object(properties)
-    { type: "object", properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
+    private
+
+    def string(description) = { type: "string", description: description }
+    def enum(values, description) = { type: "string", enum: values, description: description }
+
+    def object(properties)
+      { type: "object", properties: properties, required: properties.keys.map(&:to_s), additionalProperties: false }
+    end
+
+    def text(value, max)
+      value.is_a?(String) ? value.squish.truncate(max).presence : nil
+    end
+
+    def pick(value, allowed, fallback)
+      allowed.include?(value) ? value : fallback
+    end
+
+    def price(value)
+      Integer(value, exception: false).to_i.clamp(0, MAX_PRICE)
+    end
   end
+  include Fields
+  extend Fields
 
   SCHEMA = object(
     summary: string("The problem in plain words, max 10 words, e.g. 'Squealing from the front wheels when braking'."),
@@ -145,18 +165,4 @@ module DiagnosisReport
 
     lines.join("\n")
   end
-
-  def self.text(value, max)
-    value.is_a?(String) ? value.squish.truncate(max).presence : nil
-  end
-
-  def self.pick(value, allowed, fallback)
-    allowed.include?(value) ? value : fallback
-  end
-
-  def self.price(value)
-    Integer(value, exception: false).to_i.clamp(0, MAX_PRICE)
-  end
-
-  private_class_method :string, :enum, :object, :text, :pick, :price
 end

@@ -27,6 +27,10 @@ class DiagnosticMessageService
   DIAGNOSIS_TURN = 3
   REQUEST_TIMEOUT = 60
 
+  # parsed is the model's raw JSON; diagnosis is only set on the diagnosing turn.
+  Reply = Data.define(:content, :diagnosis, :parsed)
+
+  # chat is a Chat, or a GuestChat for visitors without an account (ask only).
   def initialize(chat, is_subscribed)
     @chat = chat
     @is_subscribed = is_subscribed
@@ -36,6 +40,20 @@ class DiagnosticMessageService
   # the reply, so a failed OpenAI call leaves the chat untouched and the user
   # can simply retry.
   def call(content)
+    reply = ask(content)
+
+    ActiveRecord::Base.transaction do
+      @chat.messages.create!(role: "user", content: content)
+      apply_title_and_category(reply.parsed) if @chat.title.nil?
+      @chat.messages.create!(role: "assistant", content: reply.content, diagnosis: reply.diagnosis)
+    end
+  rescue ActiveRecord::RecordInvalid => e
+    Rails.logger.error("Database validation failed for chat=#{@chat.id}: #{e.class} #{e.message}")
+    raise
+  end
+
+  # The model's reply to content, without saving anything.
+  def ask(content)
     user_message_count = @chat.user_message_count
 
     history = @chat.messages.last(HISTORY_LIMIT).map do |message|
@@ -81,19 +99,12 @@ class DiagnosticMessageService
     end
     raise InvalidResponseError, "OpenAI returned an empty reply" if reply.blank?
 
-    ActiveRecord::Base.transaction do
-      @chat.messages.create!(role: "user", content: content)
-      apply_title_and_category(parsed) if @chat.title.nil?
-      @chat.messages.create!(role: "assistant", content: reply, diagnosis: diagnosis)
-    end
+    Reply.new(content: reply, diagnosis: diagnosis, parsed: parsed)
   rescue Faraday::Error => e
     Rails.logger.error("OpenAI request failed for chat=#{@chat.id}: #{e.class} #{e.message}")
     raise
   rescue JSON::ParserError, InvalidResponseError => e
     Rails.logger.error("OpenAI returned an unusable reply for chat=#{@chat.id}: #{e.class} #{e.message}")
-    raise
-  rescue ActiveRecord::RecordInvalid => e
-    Rails.logger.error("Database validation failed for chat=#{@chat.id}: #{e.class} #{e.message}")
     raise
   end
 
@@ -144,7 +155,7 @@ class DiagnosticMessageService
   end
 
   def units_rule
-    distance = @chat.account.distance_unit == "mi" ? "miles" : "kilometers"
+    distance = @chat.distance_unit == "mi" ? "miles" : "kilometers"
     "Give all prices in US dollars ($) and all distances in #{distance}."
   end
 

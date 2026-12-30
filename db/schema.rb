@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_103000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "pg_catalog.plpgsql"
@@ -83,6 +83,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_103000) do
     t.index ["account_id", "created_at"], name: "index_chats_on_account_id_and_created_at"
     t.index ["account_id"], name: "index_chats_on_account_id"
     t.index ["car_id"], name: "index_chats_on_car_id"
+  end
+
+  create_table "guest_chats", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.string "token_digest", null: false
+    t.jsonb "car", null: false
+    t.jsonb "transcript", default: [], null: false
+    t.uuid "account_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_guest_chats_on_account_id"
+    t.index ["created_at"], name: "index_guest_chats_on_created_at"
+    t.index ["token_digest"], name: "index_guest_chats_on_token_digest", unique: true
   end
 
   create_table "messages", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -333,6 +345,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_103000) do
   add_foreign_key "cars", "accounts"
   add_foreign_key "chats", "accounts"
   add_foreign_key "chats", "cars"
+  add_foreign_key "guest_chats", "accounts", on_delete: :cascade
   add_foreign_key "messages", "chats"
   add_foreign_key "pay_charges", "pay_customers", column: "customer_id"
   add_foreign_key "pay_charges", "pay_subscriptions", column: "subscription_id"

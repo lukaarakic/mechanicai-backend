@@ -4,6 +4,7 @@ class Account < ApplicationRecord
   pay_customer default_payment_processor: :paddle_billing
   has_many :chats, dependent: :destroy
   has_many :cars, dependent: :destroy
+  has_many :guest_chats, dependent: :destroy
 
   # Avatars are generated client-side; only accept the avatar service we render.
   AVATAR_URL_FORMAT = %r{\Ahttps://api\.dicebear\.com/9\.x/[a-z-]+/svg\?seed=[A-Za-z0-9]{1,64}\z}

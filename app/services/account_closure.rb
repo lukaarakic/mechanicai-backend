@@ -15,6 +15,7 @@ class AccountClosure
   def scrub_data!
     @account.chats.destroy_all
     @account.cars.destroy_all
+    @account.guest_chats.destroy_all
     @account.update_columns(first_name: nil, last_name: nil, avatar: nil)
   end
 end

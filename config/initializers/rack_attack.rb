@@ -45,6 +45,10 @@ class Rack::Attack
   AUTH_PATHS = %r{\A/api/v1/(login|register|reset-password-request|reset-password|verify-account|verify-account-resend)\z}
   SENSITIVE_ACCOUNT_PATHS = %r{\A/api/v1/(change-password|close-account)\z}
   AI_PATHS = %r{\A/api/v1/chats(/[^/]+/messages)?\z}
+  GUEST_AI_PATHS = %r{\A/api/v1/guest_chat(/message)?\z}
+  # AI calls a day for all visitors without an account together, so abuse can't
+  # run up the OpenAI bill. 0 turns the questions before signup off.
+  GUEST_AI_CALLS_PER_DAY = Integer(ENV.fetch("GUEST_AI_CALLS_PER_DAY", 500))
 
   throttle("api/client", limit: 300, period: 5.minutes) do |request|
     account_or_ip(request) if request.path.start_with?("/api/v1")
@@ -65,6 +69,24 @@ class Rack::Attack
 
   throttle("ai/client", limit: 10, period: 1.minute) do |request|
     account_or_ip(request) if request.post? && request.path.match?(AI_PATHS)
+  end
+
+  throttle("ai/guest-claim", limit: 5, period: 1.minute) do |request|
+    account_or_ip(request) if request.post? && request.path == "/api/v1/guest_chat/claim"
+  end
+
+  # Visitors without an account. A full set of questions takes 4 requests. The
+  # total comes last, so requests already refused per visitor don't use it up.
+  throttle("guest/start", limit: 5, period: 1.day) do |request|
+    client_ip(request) if request.post? && request.path == "/api/v1/guest_chat"
+  end
+
+  throttle("guest/client", limit: 30, period: 1.day) do |request|
+    client_ip(request) if request.post? && request.path.match?(GUEST_AI_PATHS)
+  end
+
+  throttle("guest/total", limit: GUEST_AI_CALLS_PER_DAY, period: 1.day) do |request|
+    "all" if request.post? && request.path.match?(GUEST_AI_PATHS)
   end
 
   self.throttled_responder = lambda do |_request|

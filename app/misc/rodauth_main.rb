@@ -146,6 +146,13 @@ class RodauthMain < Rodauth::Rails::Auth
     #   Profile.create!(account_id: account_id, name: param("name"))
     # end
 
+    # Keep the questions answered before signing up (see GuestChat). A missing or
+    # expired chat must not stop the signup.
+    after_create_account do
+      guest = GuestChat.find_by_token(param_or_nil("guest_token"))
+      guest.update!(account_id: account_id) if guest && guest.account_id.nil?
+    end
+
     # Sign out every other device when the password changes.
     after_change_password do
       remove_all_active_sessions_except_current

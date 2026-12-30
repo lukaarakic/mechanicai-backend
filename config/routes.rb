@@ -11,6 +11,11 @@ Rails.application.routes.draw do
         resources :messages, only: [ :create ]
       end
 
+      resource :guest_chat, only: [ :show, :create ] do
+        post :message
+        post :claim
+      end
+
       resources :accounts, only: [] do
         post "payment/subscribe", to: "payment#subscribe"
         post "payment/cancel", to: "payment#cancel"

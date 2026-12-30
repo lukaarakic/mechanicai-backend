@@ -20,6 +20,9 @@ class Api::V1::PaymentController < ApplicationController
   end
 
   def subscribe
+    # First click on "Upgrade", counted even if Paddle then fails (see SignupFunnel).
+    current_account.update_columns(checkout_started_at: Time.current) if current_account.checkout_started_at.nil?
+
     processor = current_account.payment_processor
 
     if processor.subscribed?

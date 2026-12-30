@@ -54,6 +54,20 @@ RSpec.describe "Payments" do
     end
   end
 
+  describe "the first upgrade click" do
+    it "is recorded once, even when Paddle fails" do
+      allow(Paddle::Customer).to receive(:list).and_raise(StandardError, "down")
+
+      post "#{base}/subscribe", headers: headers
+      expect(response).to have_http_status(:internal_server_error)
+      first_click = account.reload.checkout_started_at
+      expect(first_click).to be_present
+
+      post "#{base}/subscribe", headers: headers
+      expect(account.reload.checkout_started_at).to eq(first_click)
+    end
+  end
+
   describe "POST cancel" do
     it "cancels an active subscription at the end of the period" do
       subscription("active")

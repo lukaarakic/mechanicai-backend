@@ -41,4 +41,12 @@ RSpec.describe SignupFunnel do
     expect(funnel.totals[:signed_up]).to eq(6)
     expect(funnel.by_path['(unknown)'][:signed_up]).to eq(2)
   end
+
+  it 'counts only the yearly price once it is set' do
+    stub_const('ENV', ENV.to_h.merge('PADDLE_YEARLY_PRICE_ID' => 'pri_1'))
+    expect(described_class.new.totals[:bought_yearly]).to eq(1)
+
+    stub_const('ENV', ENV.to_h.merge('PADDLE_YEARLY_PRICE_ID' => 'pri_yearly'))
+    expect(described_class.new.totals[:bought_yearly]).to eq(0)
+  end
 end

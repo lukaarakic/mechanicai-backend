@@ -37,8 +37,13 @@ class SignupFunnel
     }
   end
 
-  # Everyone who ever had a subscription. The yearly plan is the only one sold.
+  # Everyone who ever had the yearly plan. Subscriptions to other prices, such
+  # as the old monthly plan or Paddle's test mode, only count while
+  # PADDLE_YEARLY_PRICE_ID is empty.
   def subscriber_ids
-    Pay::Customer.where(owner_type: "Account", id: Pay::Subscription.select(:customer_id)).select(:owner_id)
+    subscriptions = Pay::Subscription.all
+    yearly_price = ENV["PADDLE_YEARLY_PRICE_ID"].presence
+    subscriptions = subscriptions.where(processor_plan: yearly_price) if yearly_price
+    Pay::Customer.where(owner_type: "Account", id: subscriptions.select(:customer_id)).select(:owner_id)
   end
 end

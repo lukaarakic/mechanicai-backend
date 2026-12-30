@@ -95,6 +95,14 @@ class RodauthMain < Rodauth::Rails::Auth
     end
 
     # ==> Emails
+    create_verify_account_email do
+      AuthMailer.verify_account(to: email_to, from: email_from, link: verify_account_email_link)
+    end
+
+    create_reset_password_email do
+      AuthMailer.reset_password(to: email_to, from: email_from, link: reset_password_email_link)
+    end
+
     send_email do |email|
       # queue email delivery on the mailer after the transaction commits
       db.after_commit { email.deliver_later }

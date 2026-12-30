@@ -20,7 +20,7 @@ RSpec.describe 'Guest chat', type: :request do
     stub_const('ENV', ENV.to_h.merge('OPENAI_API_KEY' => 'test'))
     allow(OpenAI::Client).to receive(:new).and_return(client)
     allow(client).to receive(:chat) do |parameters:|
-      parameters[:response_format][:type] == 'json_schema' ? ai(off_topic: false, title: 'Squeal', category: 'BRAKES', diagnosis: diagnosis) : ai(off_topic: false, content: 'When?')
+      parameters.dig(:response_format, :json_schema, :name) == 'diagnosis' ? ai(off_topic: false, title: 'Squeal', category: 'BRAKES', diagnosis: diagnosis) : ai(off_topic: false, content: 'When?')
     end
   end
 

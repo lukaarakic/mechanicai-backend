@@ -23,6 +23,42 @@ RSpec.describe "Payments" do
   end
 
   describe "GET subscription" do
+    it "is not subscribed before buying" do
+      get "#{base}/subscription", headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(json_body).to eq("subscribed" => false)
+    end
+
+    it "shows a paying customer when the plan renews" do
+      renews_at = 1.year.from_now.change(usec: 0)
+      subscription("active", current_period_end: renews_at)
+      get "#{base}/subscription", headers: headers
+
+      expect(json_body).to include("subscribed" => true, "status" => "active", "cancel_at_period_end" => false)
+      expect(Time.zone.parse(json_body["renews_at"])).to eq(renews_at)
+    end
+
+    it "keeps a cancelled plan on until the paid year ends" do
+      ends_at = 3.months.from_now
+      subscription("active", current_period_end: ends_at, ends_at: ends_at)
+      get "#{base}/subscription", headers: headers
+      expect(json_body).to include("subscribed" => true, "cancel_at_period_end" => true)
+
+      travel_to(ends_at + 1.minute)
+      get "#{base}/subscription", headers: headers
+      expect(json_body).to eq("subscribed" => false)
+    end
+
+    it "returns 500, not a free plan, when the status can't be read" do
+      headers
+      allow_any_instance_of(Account).to receive(:payment_processor).and_raise(StandardError, "down")
+      get "#{base}/subscription", headers: headers
+
+      expect(response).to have_http_status(:internal_server_error)
+      expect(json_body).to eq("error" => "Unable to fetch subscription status")
+    end
+
     it "reports a failed renewal with a link to update the payment method" do
       subscription("past_due")
       urls = double(update_payment_method: "https://pay.example/update")
@@ -104,6 +140,16 @@ RSpec.describe "Payments" do
 
       expect(response).to have_http_status(:ok)
       expect(Paddle::Subscription).to have_received(:cancel).with(id: "sub_1", effective_from: "immediately")
+    end
+
+    it "says so when Paddle can't cancel, and keeps the plan" do
+      sub = subscription("active")
+      allow(Paddle::Subscription).to receive(:cancel).and_raise(StandardError, "down")
+      post "#{base}/cancel", headers: headers
+
+      expect(response).to have_http_status(:internal_server_error)
+      expect(json_body["error"]).to start_with("Unable to cancel your subscription")
+      expect(sub.reload).to have_attributes(status: "active", ends_at: nil)
     end
 
     it "returns 422 with nothing to cancel" do

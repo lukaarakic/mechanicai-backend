@@ -1,7 +1,5 @@
-require "openai"
-
 class DiagnosticMessageService
-  class InvalidResponseError < StandardError; end
+  InvalidResponseError = AiRequest::InvalidResponseError
   class OffTopicError < StandardError; end
 
   OFF_TOPIC_MESSAGE = "DashClue can only help with car problems. Tell me what's going on with your car and I'll help you figure it out.".freeze
@@ -46,15 +44,15 @@ class DiagnosticMessageService
   HISTORY_LIMIT = 20
   # The user message that gets the diagnosis (after three answered questions).
   DIAGNOSIS_TURN = 3
-  REQUEST_TIMEOUT = 60
 
   # parsed is the model's raw JSON; diagnosis is only set on the diagnosing turn.
   Reply = Data.define(:content, :diagnosis, :parsed)
 
   # chat is a Chat, or a GuestChat for visitors without an account (ask only).
-  def initialize(chat, is_subscribed)
+  # paid picks the stronger model.
+  def initialize(chat, paid)
     @chat = chat
-    @is_subscribed = is_subscribed
+    @paid = paid
   end
 
   # Asks the model first and only then persists the user message together with
@@ -86,26 +84,15 @@ class DiagnosticMessageService
     system_prompt = build_prompt(user_message_count)
     extra_reminder = user_message_count < 3 ? [ { role: "system", content: "Remember: Ask exactly ONE diagnostic question now. Do NOT diagnose yet." } ] : []
 
-    response = client.chat(
-      parameters: {
-        model: model,
-        response_format: diagnosing ? diagnosis_response_format : REPLY_RESPONSE_FORMAT,
-        messages: [
-          { role: "system", content: system_prompt },
-          *history,
-          *extra_reminder
-        ],
-        max_completion_tokens: @is_subscribed ? 8192 : 4096,
-        **reasoning_params
-      }
+    parsed = AiRequest.json(
+      paid: @paid,
+      response_format: diagnosing ? diagnosis_response_format : REPLY_RESPONSE_FORMAT,
+      messages: [
+        { role: "system", content: system_prompt },
+        *history,
+        *extra_reminder
+      ]
     )
-
-    if response.dig("choices", 0, "finish_reason") == "length"
-      raise InvalidResponseError, "OpenAI reply was cut off by the token limit"
-    end
-
-    parsed = JSON.parse(response.dig("choices", 0, "message", "content").to_s)
-    raise InvalidResponseError, "OpenAI reply is not a JSON object" unless parsed.is_a?(Hash)
     # Nothing is saved, so an off-topic message doesn't use up a question turn.
     raise OffTopicError, OFF_TOPIC_MESSAGE if parsed["off_topic"] == true
 
@@ -130,22 +117,6 @@ class DiagnosticMessageService
   end
 
   private
-
-  def client
-    OpenAI::Client.new(
-      access_token: ENV.fetch("OPENAI_API_KEY"),
-      uri_base: ENV.fetch("OPENAI_URI_BASE", "https://api.openai.com/"),
-      request_timeout: REQUEST_TIMEOUT
-    )
-  end
-
-  def model
-    if @is_subscribed
-      ENV.fetch("OPENAI_MODEL_PRO", "gpt-5.4-mini")
-    else
-      ENV.fetch("OPENAI_MODEL_FREE", "gpt-6-luna")
-    end
-  end
 
   def vehicle_label
     car = @chat.car
@@ -178,15 +149,6 @@ class DiagnosticMessageService
   def units_rule
     distance = @chat.distance_unit == "mi" ? "miles" : "kilometers"
     "Give all prices in US dollars ($) and all distances in #{distance}."
-  end
-
-  # Reasoning models spend part of max_completion_tokens on hidden reasoning,
-  # which is billed as output and can leave too little for the answer. The free
-  # model defaults to "medium", so free chats ask for "low" to stay cheap.
-  # OPENAI_REASONING_EFFORT overrides this for every chat.
-  def reasoning_params
-    effort = ENV["OPENAI_REASONING_EFFORT"].presence || (@is_subscribed ? nil : "low")
-    effort ? { reasoning_effort: effort } : {}
   end
 
   # Model output is untrusted: keep only a known category and a bounded title.

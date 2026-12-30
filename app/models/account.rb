@@ -19,6 +19,12 @@ class Account < ApplicationRecord
   SIGNUP_PATH_FORMAT = %r{\A/[a-z0-9/-]{0,99}\z}
 
   FREE_CHATS_PER_MONTH = 3
+  # Fair-use limit on Pro. The frontend names it too (PRO_MESSAGES_PER_MONTH in app/lib/site.ts).
+  PRO_MESSAGES_PER_MONTH = Integer(ENV.fetch("PRO_MESSAGES_PER_MONTH", 300))
+
+  class MonthlyLimitError < StandardError
+    def initialize(message = "You've used your #{PRO_MESSAGES_PER_MONTH} messages for this month. They reset on the 1st.") = super
+  end
 
   def subscribed?
     payment_processor.subscribed?
@@ -49,7 +55,55 @@ class Account < ApplicationRecord
     reload
   end
 
+  def pro_messages_remaining
+    used = pro_messages_month == current_month ? pro_messages_count : 0
+    [ PRO_MESSAGES_PER_MONTH - used, 0 ].max
+  end
+
+  # Runs the block, which asks the AI once, and counts it against Pro's monthly
+  # limit. Counted before asking, so parallel requests can't pass the limit, and
+  # given back when it fails. Without Pro it just runs the block.
+  def count_pro_message
+    return yield unless subscribed?
+
+    month = current_month
+    taken = self.class.where(id: id)
+      .where("pro_messages_month IS DISTINCT FROM :month OR pro_messages_count < :limit", month: month, limit: PRO_MESSAGES_PER_MONTH)
+      .update_all([ <<~SQL.squish, { month: month } ])
+        pro_messages_count = CASE WHEN pro_messages_month = :month THEN pro_messages_count + 1 ELSE 1 END,
+        pro_messages_month = :month
+      SQL
+    raise MonthlyLimitError if taken.zero?
+
+    begin
+      yield
+    rescue StandardError
+      self.class.where(id: id, pro_messages_month: month).update_all("pro_messages_count = GREATEST(pro_messages_count - 1, 0)")
+      raise
+    end
+  end
+
+  # Saves when something first happened, for SignupFunnel.
+  def record_first(column)
+    update_columns(column => Time.current) if self[column].nil?
+  end
+
+  # The payment processor with its Paddle customer, which checkout needs.
+  def paddle_customer!
+    release_customer_of_closed_accounts unless payment_processor.processor_id?
+    payment_processor.api_record
+    payment_processor
+  end
+
   private
+
+  # Paddle has one customer per email. Someone who closed their account and
+  # signed up again gets the same one, which their old account still holds.
+  def release_customer_of_closed_accounts
+    closed = self.class.closed.where(email: email).select(:id)
+    Pay::Customer.where(processor: "paddle_billing", owner_type: "Account", owner_id: closed)
+      .update_all(processor_id: nil)
+  end
 
   def current_month
     Time.current.to_date.beginning_of_month

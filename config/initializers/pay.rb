@@ -10,3 +10,8 @@ Pay.setup do |config|
   # Paddle sends its own receipts and billing emails.
   config.send_emails = false
 end
+
+# Pay saves the charge itself; this unlocks the report that was bought.
+Pay::Webhooks.configure do |events|
+  events.subscribe "paddle_billing.transaction.completed", ->(transaction) { ShopReportPurchase.complete(transaction) }
+end

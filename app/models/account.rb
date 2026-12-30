@@ -11,6 +11,9 @@ class Account < ApplicationRecord
 
   DISTANCE_UNITS = %w[km mi].freeze
 
+  # Postgres can't store null bytes.
+  normalizes :first_name, :last_name, with: ->(value) { value.delete("\u0000") }
+
   validates :first_name, :last_name, length: { maximum: 64 }
   validates :distance_unit, inclusion: { in: DISTANCE_UNITS }
   validates :avatar, format: { with: AVATAR_URL_FORMAT }, allow_blank: true

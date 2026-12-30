@@ -17,19 +17,23 @@ class Api::V1::UsersController < ApplicationController
   end
 
   def onboard
-    if current_account.onboarding_done?
-      render json: { error: "Already onboarded" }, status: :unprocessable_entity
-      return
-    end
-
     unless onboard_params[:profile].present? && onboard_params[:car].present?
       render json: { error: "Profile and car details are required" }, status: :unprocessable_entity
       return
     end
 
-    ActiveRecord::Base.transaction do
+    # Lock the account so parallel requests can't each add a car.
+    already_done = current_account.with_lock do
+      next true if current_account.onboarding_done?
+
       current_account.update!(onboard_params[:profile].merge(onboarding_done: true))
       current_account.cars.create!(onboard_params[:car])
+      false
+    end
+
+    if already_done
+      render json: { error: "Already onboarded" }, status: :unprocessable_entity
+      return
     end
 
     render json: current_account_payload, status: :ok

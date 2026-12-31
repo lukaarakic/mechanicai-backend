@@ -81,8 +81,9 @@ RSpec.describe Rack::Attack do
     end
   end
 
-  it 'filters emailed tokens from the logs' do
+  it 'filters emailed tokens and what people write from the logs' do
     filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
     expect(filter.filter('key' => 'abc_secret')).to eq('key' => '[FILTERED]')
+    %w[content message quote].each { |name| expect(filter.filter(name => 'Call Ana on 555')).to eq(name => '[FILTERED]') }
   end
 end

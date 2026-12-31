@@ -13,10 +13,10 @@ RSpec.describe "Shop reports" do
     {
       tell_the_shop: "It grinds when braking.",
       quote_check: {
-        verdict: "high", summary: "The pads look expensive.", missing: [ "Warranty" ],
+        verdict: "high", summary: "The pads look expensive.", stated_total: 0, missing: [ "Warranty" ],
         items: [
-          { item: "Front pads", quoted: "$400", low: 250, high: 120, verdict: "high", fits_problem: "yes", note: "Ask why." },
-          { item: "Shop fee", quoted: "$30", low: 0, high: 0, verdict: "high", fits_problem: "banana", note: "" }
+          { item: "Front pads", quoted: "$400", amount: 400, low: 250, high: 120, fits_problem: "yes", note: "Ask why." },
+          { item: "Shop fee", quoted: "$30", amount: 30, low: 0, high: 0, fits_problem: "banana", note: "" }
         ]
       },
       questions: [ { question: "Are the discs worn?", good_answer: "They show you." } ],
@@ -196,6 +196,26 @@ RSpec.describe "Shop reports" do
       check = json_body["content"]["quote_check"]
       expect(check["items"][0]).to include("typical" => { "low" => 120, "high" => 250 }, "verdict" => "high")
       expect(check["items"][1]).to include("typical" => nil, "verdict" => "unclear", "fits_problem" => "unsure")
+    end
+
+    it "labels each price by its range and adds up the quote" do
+      buy
+      lines = { "Tensioner" => 110, "Pads" => 120, "Discs" => 250, "Labor" => 251, "Coupon" => -50, "Not priced" => 0, "Total" => 681 }
+      items = lines.map { |item, amount| { item: item, quoted: "$#{amount}", amount: amount, low: 120, high: 250, fits_problem: "yes", note: "" } }
+      check = ai_report[:quote_check].merge(items: items)
+
+      stub_ai(ai_report.merge(quote_check: check))
+      write("Tensioner $110, and so on")
+      result = json_body["content"]["quote_check"]
+      expect(result["items"].map { |i| i["verdict"] }).to eq(%w[low fair fair high unclear unclear])
+      expect(result["total"]).to eq(681)
+
+      # With tax: the quote's own total counts, but only if it is in the quote.
+      stub_ai(ai_report.merge(quote_check: check.merge(stated_total: 1220)))
+      write("Tensioner $110, total with tax $1,219.60")
+      expect(json_body["content"]["quote_check"]["total"]).to eq(1220)
+      write("Tensioner $110")
+      expect(json_body["content"]["quote_check"]["total"]).to eq(681)
     end
 
     it "leaves the quote check out when there is no quote" do

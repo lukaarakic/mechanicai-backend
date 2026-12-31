@@ -16,7 +16,7 @@ class ShopReportWriter
     )
     raise DiagnosticMessageService::OffTopicError, NOT_A_QUOTE if quote.present? && parsed["not_a_quote"] == true
 
-    content = ShopReportContent.sanitize(parsed["report"], quoted: quote.present?)
+    content = ShopReportContent.sanitize(parsed["report"], quote: quote.presence)
     raise AiRequest::InvalidResponseError, "OpenAI returned an unusable shop report" if content.nil?
 
     @report.update!(content: content, quote: quote.presence, generations: @report.generations + 1)

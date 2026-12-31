@@ -16,7 +16,7 @@ class ShopReportWriter
     )
     raise DiagnosticMessageService::OffTopicError, NOT_A_QUOTE if quote.present? && parsed["not_a_quote"] == true
 
-    content = ShopReportContent.sanitize(parsed["report"], quote: quote.presence)
+    content = ShopReportContent.sanitize(parsed["report"], quote: quote.presence, currency: @chat.price_region.currency)
     raise AiRequest::InvalidResponseError, "OpenAI returned an unusable shop report" if content.nil?
 
     @report.update!(content: content, quote: quote.presence, generations: @report.generations + 1)
@@ -40,7 +40,7 @@ class ShopReportWriter
       - You have not seen the car. Say what needs checking, and never call the shop
         dishonest. A price outside the typical range can have good reasons, so give
         the question that finds out.
-      - Give typical prices in US dollars and distances in #{distance}. Keep quoted
+      - #{@chat.price_region.prompt_rule} Give distances in #{distance}. Keep quoted
         amounts exactly as written. If the quote uses another currency, compare after
         a rough conversion and say so in the note.
       - Never invent a line, a price or a part number that the quote doesn't have.
@@ -48,6 +48,29 @@ class ShopReportWriter
       - Stay consistent with the diagnosis, and never play down its safety advice.
       - Set not_a_quote to true only when a quote was given and it isn't about work on
         a road vehicle.
+
+      What the owner said:
+      - #{DiagnosticMessageService::UNCLEAR_ANSWERS_RULE.strip.gsub("\n", "\n  ")}
+      - tell_the_shop contains only symptoms from the owner's own messages, in their
+        meaning. The diagnosis can contain guesses, so don't take symptoms from it.
+        When something important is unknown, have the owner say so and ask the shop to
+        check it, for example "I'm not sure whether the noise follows engine speed or
+        road speed".
+
+      Prices in the quote:
+      - Compare like with like. When labor has its own line, a part's line covers parts
+        only, and its typical price is for the part alone. Judge the labor line on the
+        hours that the jobs in this quote normally take together at a typical shop
+        rate, counting overlapping work once.
+      - Judge for each line whether it fits the problem. When the diagnosis has more
+        than one possible cause and the quote doesn't say what the shop found, parts for
+        different causes are unsure, not yes, and the note asks what was found. Routine
+        extras that the problem doesn't call for, such as an engine flush, are no.
+
+      Make it worth paying for:
+      - Questions and warning signs are about this car, this problem and this quote, and
+        name the lines they are about. Leave out advice that fits any repair.
+      - Make each point once, in the section where it helps most.
     PROMPT
   end
 

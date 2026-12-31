@@ -106,6 +106,16 @@ RSpec.describe DiagnosticMessageService do
     )
   end
 
+  it 'keeps the questions unambiguous and rechecks unclear answers on all three question turns' do
+    allow(client).to receive(:chat).and_return(reply(off_topic: false, title: nil, category: nil, content: 'When?'))
+
+    3.times { described_class.new(chat, false).call('yes') }
+
+    expect(client).to have_received(:chat).with(
+      parameters: hash_including(messages: array_including(hash_including(role: 'system', content: a_string_including(described_class::QUESTION_RULE))))
+    ).exactly(3).times
+  end
+
   describe 'the diagnosing turn' do
     let(:diagnosis) do
       {
@@ -133,7 +143,7 @@ RSpec.describe DiagnosticMessageService do
       expect(client).to have_received(:chat) do |parameters:|
         expect(parameters[:response_format]).to include(type: 'json_schema')
         expect(parameters[:response_format][:json_schema]).to include(strict: true)
-        expect(parameters[:messages].first[:content]).to include('safe to drive', 'US dollars', 'kilometers')
+        expect(parameters[:messages].first[:content]).to include('safe to drive', 'US dollars', 'kilometers', described_class::UNCLEAR_ANSWERS_RULE)
       end
     end
 
@@ -148,6 +158,25 @@ RSpec.describe DiagnosticMessageService do
       expect(saved.diagnosis['causes'].first).to include('name' => 'Worn brake pads', 'likelihood' => 'High')
       expect(saved.content).to include('## Most Likely Causes', '**Worn brake pads** (High)', '## Estimated Repair Cost', '$150–$300')
       expect(chat.reload.category).to eq('BRAKES')
+    end
+
+    it 'gives local prices when a country is set, and keeps them after it changes' do
+      chat.account.update!(country: 'RS')
+      costs = [ { repair: 'Front brake pads', low: 9_000, high: 180_000, note: '' } ]
+      allow(client).to receive(:chat).and_return(reply(title: 'Pads', category: 'BRAKES', diagnosis: diagnosis.merge(costs: costs)))
+
+      described_class.new(chat, false).call('Only when cold')
+
+      expect(client).to have_received(:chat) do |parameters:|
+        expect(parameters[:messages].first[:content]).to include('The user is in Serbia. Give all prices in RSD')
+        expect(parameters.to_json).not_to match(/US dollar/)
+      end
+      saved = chat.messages.where(role: 'assistant').last
+      expect(saved.diagnosis).to include('country' => 'RS', 'currency' => 'RSD')
+      expect(saved.content).to include('9,000 RSD–180,000 RSD')
+
+      chat.account.update!(country: 'DE')
+      expect(chat.price_region.currency).to eq('RSD')
     end
 
     it 'saves nothing when the diagnosis is unusable' do

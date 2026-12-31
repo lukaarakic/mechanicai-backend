@@ -11,6 +11,10 @@ class Account < ApplicationRecord
 
   DISTANCE_UNITS = %w[km mi].freeze
 
+  # Optional, for local repair prices (see PriceRegion).
+  normalizes :country, with: ->(value) { value.presence }
+  validates :country, inclusion: { in: PriceRegion::COUNTRIES.keys }, allow_nil: true
+
   # Postgres can't store null bytes.
   normalizes :first_name, :last_name, with: ->(value) { value.delete("\u0000") }
 

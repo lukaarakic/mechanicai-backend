@@ -19,6 +19,35 @@ class DiagnosticMessageService
     thanks are on topic.
   RULE
 
+  # A bare "yes" to "does it follow engine speed, or road speed?" says nothing,
+  # and later turns and the Shop Report would build on a guess.
+  QUESTION_RULE = <<~RULE.freeze
+    Ask exactly one question, about one thing, in one or two short sentences. Choose
+    the question whose answer best separates the likely causes, or tells whether the
+    car is safe to drive.
+    - The owner is not a mechanic: ask what they see, hear, feel or smell and when,
+      in everyday words, and never ask for something already answered.
+    - A bare "yes" or "no" must have only one meaning. Never ask an either/or question
+      that starts with "is", "does" or "do". Ask about one possibility ("Does the noise
+      get faster when you rev the engine while parked?") or start with "which" or
+      "when" and name the choices.
+    - First check the user's last answer. If it doesn't settle your last question, for
+      example "yes" to a choice between two things, or it could mean two things, and
+      it still matters, use this question to clear it up: say in a few words what was
+      unclear and ask it in a simpler way. If they said they don't know, move on.
+    - Only suggest checks that are safe for anyone. Never ask them to drive a car that
+      may be unsafe, or to reach near hot or moving parts.
+    - If what they describe can be dangerous now (for example failing brakes or
+      steering, smoke, a fuel smell, overheating, an oil-pressure warning), first tell
+      them in one short sentence to stop driving, then ask your question.
+  RULE
+
+  UNCLEAR_ANSWERS_RULE = <<~RULE.freeze
+    Only what the user said about the car is a fact. What was only suggested in a
+    question is not. When an answer is unclear, such as "yes" to a choice between two things, treat
+    that detail as unknown: never pick one of the meanings for them.
+  RULE
+
   # Questions and follow-up answers. JSON mode ("json_object") isn't documented
   # for the GPT-6 models, structured outputs are.
   REPLY_RESPONSE_FORMAT = {
@@ -82,7 +111,7 @@ class DiagnosticMessageService
 
     diagnosing = user_message_count == DIAGNOSIS_TURN
     system_prompt = build_prompt(user_message_count)
-    extra_reminder = user_message_count < 3 ? [ { role: "system", content: "Remember: Ask exactly ONE diagnostic question now. Do NOT diagnose yet." } ] : []
+    extra_reminder = user_message_count < 3 ? [ { role: "system", content: "Remember: ask exactly ONE question now, one that a bare yes or no can't leave unclear. Do NOT diagnose yet." } ] : []
 
     parsed = AiRequest.json(
       paid: @paid,
@@ -98,7 +127,7 @@ class DiagnosticMessageService
 
     diagnosis = nil
     if diagnosing
-      diagnosis = DiagnosisReport.sanitize(parsed["diagnosis"], vehicle: vehicle_label)
+      diagnosis = DiagnosisReport.sanitize(parsed["diagnosis"], vehicle: vehicle_label, region: @chat.price_region)
       raise InvalidResponseError, "OpenAI returned an unusable diagnosis" if diagnosis.nil?
 
       reply = DiagnosisReport.to_markdown(diagnosis)
@@ -148,7 +177,7 @@ class DiagnosticMessageService
 
   def units_rule
     distance = @chat.distance_unit == "mi" ? "miles" : "kilometers"
-    "Give all prices in US dollars ($) and all distances in #{distance}."
+    "#{@chat.price_region.prompt_rule} Give all distances in #{distance}."
   end
 
   # Model output is untrusted: keep only a known category and a bounded title.
@@ -168,75 +197,65 @@ class DiagnosticMessageService
     # Engine size and power are optional (electric cars, or the owner doesn't know).
     car_info = [ vehicle_label, car.size && "#{car.size}cc", car.power && "#{car.power}hp" ].compact.join(", ")
 
+    intro = <<~PROMPT
+      You are an expert automotive mechanic with 20+ years of experience.
+      The user is driving a #{car_info}.
+      #{units_rule}
+      #{SCOPE_RULE}
+    PROMPT
+
     case user_message_count
-    when 0
+    when 0...DIAGNOSIS_TURN
+      progress = [
+        "The user just described their problem. You can ask three questions in total before you diagnose; this is the first.",
+        "This is the second of your three questions before you diagnose.",
+        "This is your third and last question before you diagnose."
+      ][user_message_count]
       <<~PROMPT
-        You are an expert automotive mechanic with 20+ years of experience.
-        The user is driving a #{car_info}.
-        #{units_rule}
-        #{SCOPE_RULE}
-        The user just described their problem. Do NOT diagnose yet.
-        Ask ONE single smart diagnostic question. Keep it short and conversational.
-        Set title and category to null.
-        Respond with a JSON object with keys: off_topic, title, category, content.
-      PROMPT
-    when 1
-      <<~PROMPT
-        You are an expert automotive mechanic with 20+ years of experience.
-        The user is driving a #{car_info}.
-        #{units_rule}
-        #{SCOPE_RULE}
-        You already asked one question. Do NOT diagnose yet.
-        Ask ONE more targeted diagnostic question. Keep it short and conversational.
-        Set title and category to null.
-        Respond with a JSON object with keys: off_topic, title, category, content.
-      PROMPT
-    when 2
-      <<~PROMPT
-        You are an expert automotive mechanic with 20+ years of experience.
-        The user is driving a #{car_info}.
-        #{units_rule}
-        #{SCOPE_RULE}
-        You have asked two questions. You MUST ask ONE final question before diagnosing.
-        Do NOT diagnose yet under any circumstances. Keep it short and conversational.
+        #{intro}
+        #{progress}
+        Do NOT diagnose yet, and don't name possible causes.
+        #{QUESTION_RULE}
         Set title and category to null.
         Respond with a JSON object with keys: off_topic, title, category, content.
       PROMPT
     when DIAGNOSIS_TURN
       <<~PROMPT
-        You are an expert automotive mechanic with 20+ years of experience.
-        The user is driving a #{car_info}.
-        #{units_rule}
-        #{SCOPE_RULE}
-
-        You have gathered enough information. You MUST now provide a final, definitive diagnosis.
-        UNDER NO CIRCUMSTANCES should you ask any more diagnostic questions.
+        #{intro}
+        #{UNCLEAR_ANSWERS_RULE}
+        Now give your diagnosis, the best one that the answers support. Do not ask any
+        more questions.
 
         Write for a car owner who is not a mechanic, in plain language. Be specific to
         this vehicle and to the symptoms the user described, and refer back to their
         answers. Fill in every field of the diagnosis:
         - causes: 2-4, most likely first, each with how likely it is, which of the
           user's symptoms point to it, and a quick check to confirm or rule it out.
+          Use High only when the user's own words clearly point to that cause. If an
+          unknown detail would change the order, say so in the detail and make the
+          check settle it. Checks must be safe for someone without tools or training.
         - severity and drive_safety: be honest about whether the car is safe to drive,
           and put what happens if it is ignored and the warning signs that mean stop
-          driving immediately in safety_note.
+          driving immediately in safety_note. Judge by the worst cause that is
+          reasonably likely, not only by the first one.
         - diy: whether it is a reasonable DIY job, the difficulty, the tools and parts,
           and the main steps. If it is not a DIY job, say why and what to ask the
           mechanic, and leave steps empty.
-        - costs: a US dollar range for each likely repair, the most likely one first,
-          with parts and labour in the note where it makes sense. Note in cost_note
-          that prices vary by region and shop.
+        - costs: a price range for each likely repair, the most likely one first.
+          The range is the full price at an independent shop, parts and labour
+          together, for that repair alone. Don't put repairs with very different prices
+          in one line. Put roughly how it splits into parts and labour in the note.
+          Note in cost_note that prices vary by region and shop.
         Also set title (max 8 words) and category.
       PROMPT
     else
       <<~PROMPT
-        You are an expert automotive mechanic with 20+ years of experience.
-        The user is driving a #{car_info}.
-        #{units_rule}
-        #{SCOPE_RULE}
+        #{intro}
+        #{UNCLEAR_ANSWERS_RULE}
         You already provided a diagnosis earlier in this conversation, and the user
         can still see it as a card above. Answer only the user's latest message, in
         Markdown, building on that diagnosis and the details they gave.
+        - Start with the answer itself, not with a greeting or by repeating the question.
         - Keep it short: a few sentences, or a short list if the user asked for steps.
           Usually under 120 words. No headings.
         - Do not restate or summarise the diagnosis, its causes, DIY steps or costs.
@@ -244,6 +263,9 @@ class DiagnosticMessageService
         - Stay consistent with the diagnosis. Mention prices only if the user asks,
           and then use the same ranges as the diagnosis unless the new detail
           changes them; if so, say what changed and why.
+        - If the new detail makes the car unsafe to drive, say that first.
+        - If you can't know something without someone inspecting the car, say so and say
+          what would settle it.
         - Do not ask new diagnostic questions unless the user describes a new symptom.
         Set title and category to null.
         Respond with a JSON object with keys: off_topic, title, category, content.

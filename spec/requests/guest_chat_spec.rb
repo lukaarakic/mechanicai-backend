@@ -131,6 +131,22 @@ RSpec.describe 'Guest chat', type: :request do
       expect(GuestChat.count).to eq(0)
     end
 
+    it 'takes the country along, for local prices' do
+      post '/api/v1/guest_chat', params: { car: car, message: 'Brakes squeal', country: 'DE' }, as: :json
+      claim(token: finish(json_body['token']))
+
+      expect(account.reload.country).to eq('DE')
+      expect(account.chats.sole.diagnosis).to include('country' => 'DE', 'currency' => 'EUR')
+    end
+
+    it 'ignores an unknown country and keeps the one of the account' do
+      account.update!(country: 'RS')
+      post '/api/v1/guest_chat', params: { car: car, message: 'Brakes squeal', country: 'XX' }, as: :json
+      claim(token: finish(json_body['token']))
+
+      expect(account.reload.country).to eq('RS')
+    end
+
     it 'is waiting after registration even without the token' do
       post '/api/v1/register', params: {
         email: 'new@example.com', password: 'password', 'password-confirm': 'password', guest_token: finish

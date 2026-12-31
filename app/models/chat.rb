@@ -57,6 +57,12 @@ class Chat < ApplicationRecord
     messages.where.not(diagnosis: nil).pick(:diagnosis)
   end
 
+  # Fixed by the diagnosis, so later answers and the Shop Report use its currency
+  # even if the user picks another country.
+  def price_region
+    PriceRegion.new((report = diagnosis) ? report["country"] : account.country)
+  end
+
   private
 
   def report_bought? = shop_report&.purchase_active? || false

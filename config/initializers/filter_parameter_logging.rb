@@ -6,5 +6,7 @@
 Rails.application.config.filter_parameters += [
   :passw, :email, :secret, :token, :_key, :crypt, :salt, :certificate, :otp, :ssn, :cvv, :cvc,
   # Password reset and email verification tokens arrive as "key".
-  /\Akey\z/
+  /\Akey\z/,
+  # What people write in the chat and paste from a shop's quote.
+  /\A(content|message|messages|quote)\z/
 ]

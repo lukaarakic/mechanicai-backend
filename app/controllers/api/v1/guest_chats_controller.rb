@@ -23,7 +23,7 @@ class Api::V1::GuestChatsController < ApplicationController
     end
 
     content = message_content or return
-    guest = GuestChat.start(car)
+    guest = GuestChat.start(car, country: params[:country])
     guest.transcript = [ user_entry(content), assistant_entry(guest, content) ]
     guest.save!
     render_guest(guest, status: :created, token: guest.token)

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_30_230000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_160000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "citext"
   enable_extension "pg_catalog.plpgsql"
@@ -61,6 +61,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_230000) do
     t.integer "pro_messages_count", default: 0, null: false
     t.date "pro_messages_month"
     t.boolean "password_contested", default: false, null: false
+    t.string "country", limit: 2
     t.index ["email"], name: "index_accounts_on_email", unique: true, where: "(status = ANY (ARRAY[1, 2]))"
     t.check_constraint "email ~ '^[^,;@ \r\n]+@[^,@; \r\n]+.[^,@; \r\n]+$'::citext", name: "valid_email"
   end
@@ -98,6 +99,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_30_230000) do
     t.uuid "account_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "country", limit: 2
     t.index ["account_id"], name: "index_guest_chats_on_account_id"
     t.index ["created_at"], name: "index_guest_chats_on_created_at"
     t.index ["token_digest"], name: "index_guest_chats_on_token_digest", unique: true

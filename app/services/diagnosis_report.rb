@@ -31,6 +31,8 @@ module DiagnosisReport
   # Building and cleaning model output, shared with ShopReportContent.
   module Fields
     MAX_PRICE = 50_000
+    # Other currencies can need far more units, e.g. a repair in Indonesian rupiah.
+    MAX_PRICE_ABROAD = 2_000_000_000
     SHORT_TEXT = 120
     LONG_TEXT = 600
 
@@ -51,8 +53,12 @@ module DiagnosisReport
       allowed.include?(value) ? value : fallback
     end
 
-    def price(value)
-      Integer(value, exception: false).to_i.clamp(0, MAX_PRICE)
+    def price(value, currency) = amount(value, currency).clamp(0..)
+
+    # Like price, but a discount is negative.
+    def amount(value, currency)
+      max = currency == "USD" ? MAX_PRICE : MAX_PRICE_ABROAD
+      Integer(value, exception: false).to_i.clamp(-max, max)
     end
   end
   include Fields
@@ -81,19 +87,19 @@ module DiagnosisReport
     ),
     costs: {
       type: "array",
-      description: "1-5 likely repairs in US dollars, the repair for the most likely cause first.",
+      description: "1-5 likely repairs, the repair for the most likely cause first.",
       items: object(
         repair: string("What is repaired or replaced, e.g. 'Front brake pads'."),
-        low: { type: "integer", description: "Low end of the price range in US dollars." },
-        high: { type: "integer", description: "High end of the price range in US dollars." },
-        note: string("Short note, e.g. 'parts ~$40, labour ~$110'.")
+        low: { type: "integer", description: "Low end of the price range, in the currency you were told to use." },
+        high: { type: "integer", description: "High end of the price range, in the currency you were told to use." },
+        note: string("Short note, e.g. 'mostly labour' or what parts and labour cost.")
       )
     },
     cost_note: string("One sentence, e.g. that prices vary by region and shop.")
   )
 
   # Returns the cleaned report, or nil when the model's output is unusable.
-  def self.sanitize(raw, vehicle:)
+  def self.sanitize(raw, vehicle:, region: PriceRegion.new(nil))
     return nil unless raw.is_a?(Hash)
 
     causes = Array(raw["causes"]).first(MAX_CAUSES).filter_map do |cause|
@@ -110,7 +116,7 @@ module DiagnosisReport
     costs = Array(raw["costs"]).first(MAX_COSTS).filter_map do |cost|
       next unless cost.is_a?(Hash) && text(cost["repair"], SHORT_TEXT).present?
 
-      low, high = [ price(cost["low"]), price(cost["high"]) ].sort
+      low, high = [ price(cost["low"], region.currency), price(cost["high"], region.currency) ].sort
       next if high.zero?
 
       { "repair" => text(cost["repair"], SHORT_TEXT), "low" => low, "high" => high, "note" => text(cost["note"], SHORT_TEXT) }
@@ -135,6 +141,9 @@ module DiagnosisReport
         "summary" => text(diy["summary"], LONG_TEXT),
         "steps" => verdict == "no" ? [] : Array(diy["steps"]).first(MAX_STEPS).map { |s| text(s, SHORT_TEXT * 2) }.compact_blank
       },
+      # Saved with the prices, so they keep their meaning when the user moves.
+      "country" => region.code,
+      "currency" => region.currency,
       "costs" => costs,
       "cost_note" => text(raw["cost_note"], LONG_TEXT)
     }
@@ -157,7 +166,8 @@ module DiagnosisReport
 
     lines << "" << "## Estimated Repair Cost"
     report["costs"].each do |cost|
-      line = "- #{cost['repair']}: $#{cost['low']}–$#{cost['high']}"
+      low, high = cost.values_at("low", "high").map { |n| PriceRegion.money(n, report["currency"]) }
+      line = "- #{cost['repair']}: #{low}–#{high}"
       line += " (#{cost['note']})" if cost["note"].present?
       lines << line
     end

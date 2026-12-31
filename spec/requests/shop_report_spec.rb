@@ -218,6 +218,21 @@ RSpec.describe "Shop reports" do
       expect(json_body["content"]["quote_check"]["total"]).to eq(681)
     end
 
+    it "uses the currency of the diagnosis" do
+      buy
+      chat.messages.last.update!(diagnosis: diagnosis.merge("country" => "RS", "currency" => "RSD"))
+      item = { item: "Pads", quoted: "90000", amount: 90_000, low: 60_000, high: 80_000, fits_problem: "yes", note: "" }
+      client = stub_ai(ai_report.merge(quote_check: ai_report[:quote_check].merge(items: [ item ])))
+      write("Pads 90000")
+
+      expect(json_body["content"]["quote_check"]).to include("total" => 90_000)
+      expect(json_body["content"]["quote_check"]["items"].first).to include("verdict" => "high", "typical" => { "low" => 60_000, "high" => 80_000 })
+      expect(client).to have_received(:chat) do |parameters:|
+        expect(parameters[:messages].first[:content]).to include("Give all prices in RSD")
+        expect(parameters.to_json).not_to include("US dollars")
+      end
+    end
+
     it "tells the model to keep unclear answers unclear and to compare parts with parts" do
       buy
       client = stub_ai

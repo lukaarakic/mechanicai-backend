@@ -58,6 +58,16 @@ RSpec.describe 'Users' do
       expect(response).to have_http_status(422)
     end
 
+    it 'sets, keeps and clears the country' do
+      patch '/api/v1/update-user', headers: headers, params: { country: 'RS' }
+      expect(json_body['country']).to eq('RS')
+      patch '/api/v1/update-user', headers: headers, params: { country: 'XX' }
+      expect(response).to have_http_status(422)
+      expect(account.reload.country).to eq('RS')
+      patch '/api/v1/update-user', headers: headers, params: { country: '' }
+      expect(json_body['country']).to be_nil
+    end
+
     it 'returns 422 when update fails' do
       allow_any_instance_of(Account).to receive(:update).and_return(false)
       patch '/api/v1/update-user', headers: headers, params: { first_name: 'Luka' }

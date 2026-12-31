@@ -42,12 +42,14 @@ RSpec.describe 'Sessions', type: :request do
 
     it 'cancels billing, removes personal data and revokes the token' do
       token_headers = headers
+      account.update!(country: 'RS')
       allow_any_instance_of(AccountClosure).to receive(:cancel_billing!)
 
       post '/api/v1/close-account', headers: token_headers, params: { password: 'password' }, as: :json
 
       expect(response).to have_http_status(:ok)
       expect(account.reload).to be_closed
+      expect(account.country).to be_nil
       expect(account.cars).to be_empty
       expect(account.chats).to be_empty
 

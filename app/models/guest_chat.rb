@@ -22,8 +22,8 @@ class GuestChat < ApplicationRecord
     active.find_by(token_digest: digest(token)) if token.present?
   end
 
-  def self.start(car)
-    new(car: car.attributes.slice("make", "model", "year", "size", "power")).tap(&:generate_token)
+  def self.start(car, country: nil)
+    new(country: PriceRegion.new(country).code, car: car.attributes.slice("make", "model", "year", "size", "power")).tap(&:generate_token)
   end
 
   def generate_token
@@ -36,6 +36,7 @@ class GuestChat < ApplicationRecord
   def messages = transcript.map { |entry| Entry.new(role: entry["role"], content: entry["content"]) }
   def user_message_count = messages.count { |message| message.role == "user" }
   def distance_unit = "km"
+  def price_region = PriceRegion.new(country)
 
   def complete? = user_message_count >= USER_MESSAGES
 

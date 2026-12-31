@@ -127,7 +127,7 @@ class DiagnosticMessageService
 
     diagnosis = nil
     if diagnosing
-      diagnosis = DiagnosisReport.sanitize(parsed["diagnosis"], vehicle: vehicle_label)
+      diagnosis = DiagnosisReport.sanitize(parsed["diagnosis"], vehicle: vehicle_label, region: @chat.price_region)
       raise InvalidResponseError, "OpenAI returned an unusable diagnosis" if diagnosis.nil?
 
       reply = DiagnosisReport.to_markdown(diagnosis)
@@ -177,7 +177,7 @@ class DiagnosticMessageService
 
   def units_rule
     distance = @chat.distance_unit == "mi" ? "miles" : "kilometers"
-    "Give all prices in US dollars ($) and all distances in #{distance}."
+    "#{@chat.price_region.prompt_rule} Give all distances in #{distance}."
   end
 
   # Model output is untrusted: keep only a known category and a bounded title.
@@ -241,7 +241,7 @@ class DiagnosticMessageService
         - diy: whether it is a reasonable DIY job, the difficulty, the tools and parts,
           and the main steps. If it is not a DIY job, say why and what to ask the
           mechanic, and leave steps empty.
-        - costs: a US dollar range for each likely repair, the most likely one first.
+        - costs: a price range for each likely repair, the most likely one first.
           The range is the full price at an independent shop, parts and labour
           together, for that repair alone. Don't put repairs with very different prices
           in one line. Put roughly how it splits into parts and labour in the note.

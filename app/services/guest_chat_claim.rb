@@ -49,7 +49,7 @@ class GuestChatClaim
       # throw away the answers, and the monthly chats already limit free use.
       car = find_or_build_car(guest)
       car.save!
-      @account.update!(onboarding_done: true)
+      @account.update!(onboarding_done: true, country: guest.country || @account.country)
       messages = guest.messages
       last_answer = messages.pop.content if guest.complete?
       chat = @account.chats.create!(car: car)

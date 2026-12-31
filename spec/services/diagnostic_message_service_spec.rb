@@ -160,6 +160,25 @@ RSpec.describe DiagnosticMessageService do
       expect(chat.reload.category).to eq('BRAKES')
     end
 
+    it 'gives local prices when a country is set, and keeps them after it changes' do
+      chat.account.update!(country: 'RS')
+      costs = [ { repair: 'Front brake pads', low: 9_000, high: 180_000, note: '' } ]
+      allow(client).to receive(:chat).and_return(reply(title: 'Pads', category: 'BRAKES', diagnosis: diagnosis.merge(costs: costs)))
+
+      described_class.new(chat, false).call('Only when cold')
+
+      expect(client).to have_received(:chat) do |parameters:|
+        expect(parameters[:messages].first[:content]).to include('The user is in Serbia. Give all prices in RSD')
+        expect(parameters.to_json).not_to match(/US dollar/)
+      end
+      saved = chat.messages.where(role: 'assistant').last
+      expect(saved.diagnosis).to include('country' => 'RS', 'currency' => 'RSD')
+      expect(saved.content).to include('9,000 RSD–180,000 RSD')
+
+      chat.account.update!(country: 'DE')
+      expect(chat.price_region.currency).to eq('RSD')
+    end
+
     it 'saves nothing when the diagnosis is unusable' do
       allow(client).to receive(:chat).and_return(reply(title: 'Pads', category: 'BRAKES', diagnosis: diagnosis.merge(causes: [])))
 

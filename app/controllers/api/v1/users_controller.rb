@@ -45,7 +45,7 @@ class Api::V1::UsersController < ApplicationController
 
   private
   def current_account_payload
-    current_account.as_json(only: [ :id, :first_name, :last_name, :email, :avatar, :onboarding_done, :distance_unit ]).merge(
+    current_account.as_json(only: [ :id, :first_name, :last_name, :email, :avatar, :onboarding_done, :distance_unit, :country ]).merge(
       subscribed: is_subscribed,
       free_chats_remaining: is_subscribed ? nil : current_account.free_chats_remaining,
       pro_messages_remaining: is_subscribed ? current_account.pro_messages_remaining : nil,
@@ -58,6 +58,6 @@ class Api::V1::UsersController < ApplicationController
   end
 
   def update_params
-    params.permit(:first_name, :last_name, :distance_unit)
+    params.permit(:first_name, :last_name, :distance_unit, :country)
   end
 end

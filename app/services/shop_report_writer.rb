@@ -16,7 +16,7 @@ class ShopReportWriter
     )
     raise DiagnosticMessageService::OffTopicError, NOT_A_QUOTE if quote.present? && parsed["not_a_quote"] == true
 
-    content = ShopReportContent.sanitize(parsed["report"], quote: quote.presence)
+    content = ShopReportContent.sanitize(parsed["report"], quote: quote.presence, currency: @chat.price_region.currency)
     raise AiRequest::InvalidResponseError, "OpenAI returned an unusable shop report" if content.nil?
 
     @report.update!(content: content, quote: quote.presence, generations: @report.generations + 1)
@@ -40,7 +40,7 @@ class ShopReportWriter
       - You have not seen the car. Say what needs checking, and never call the shop
         dishonest. A price outside the typical range can have good reasons, so give
         the question that finds out.
-      - Give typical prices in US dollars and distances in #{distance}. Keep quoted
+      - #{@chat.price_region.prompt_rule} Give distances in #{distance}. Keep quoted
         amounts exactly as written. If the quote uses another currency, compare after
         a rough conversion and say so in the note.
       - Never invent a line, a price or a part number that the quote doesn't have.

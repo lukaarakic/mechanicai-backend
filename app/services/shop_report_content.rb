@@ -5,6 +5,7 @@
 module ShopReportContent
   VERDICTS = %w[fair high low unclear].freeze
   FITS = %w[yes unsure no].freeze
+  COVERS = %w[parts_and_labor parts labor other].freeze
   # Left out of the lines, so the total isn't counted twice.
   TOTAL_LINE = /\A(sub|grand)?[\s-]*total( (due|price|amount))?\z/i
 
@@ -18,10 +19,8 @@ module ShopReportContent
   def self.lines(description) = { type: "array", items: { type: "string" }, description: description }
 
   SCHEMA = object(
-    tell_the_shop: string("2-4 sentences the owner can read out to describe the problem: car, symptoms, when it happens."),
+    tell_the_shop: string("2-4 sentences the owner can read out to describe the problem: car, symptoms, when it happens, and what they aren't sure about. Only what the owner said."),
     quote_check: object(
-      verdict: enum(VERDICTS, "The whole quote against typical prices. unclear when there is no quote or it can't be judged."),
-      summary: string("1-3 sentences with the overall view of the quote. Empty when there is no quote."),
       items: {
         type: "array",
         description: "Every line of the quote, in order, without totals and subtotals. Empty when there is no quote.",
@@ -29,14 +28,18 @@ module ShopReportContent
           item: string("The part or job, in plain words."),
           quoted: string("The amount exactly as quoted, with its currency, or 'not priced'."),
           amount: { type: "integer", description: "The quoted amount in whole US dollars, negative for a discount, 0 if not priced." },
-          low: { type: "integer", description: "Low end of a typical price in US dollars, 0 if unknown." },
-          high: { type: "integer", description: "High end of a typical price in US dollars, 0 if unknown." },
+          covers: enum(COVERS, "What the amount pays for. parts when the quote bills the labor for this job on another line. other for fees and supplies."),
+          low: { type: "integer", description: "Low end of a typical price in US dollars for exactly what this line covers, without labor when it covers parts, 0 if unknown." },
+          high: { type: "integer", description: "High end of that typical price in US dollars, 0 if unknown." },
           fits_problem: enum(FITS, "Whether this job makes sense for the diagnosed problem."),
-          note: string("1-2 sentences on why, and what to ask about this line.")
+          note: string("1-2 sentences on why, and what to ask about this line. Agrees with how the amount compares to low and high.")
         )
       },
       stated_total: { type: "integer", description: "The total written in the quote, in whole US dollars, 0 if the quote gives none. Never add it up yourself." },
-      missing: lines("Things the quote leaves out that the owner should have in writing, max 6.")
+      missing: lines("Things the quote leaves out that the owner should have in writing, max 6."),
+      # Last, because the model writes the fields in this order and should judge the lines first.
+      verdict: enum(VERDICTS, "The whole quote against typical prices. unclear when there is no quote or it can't be judged."),
+      summary: string("1-3 sentences: the one thing to do or question first, and which lines explain a gap to the diagnosis's estimate. No total, because the app shows it. Empty when there is no quote.")
     ),
     questions: {
       type: "array",
@@ -88,6 +91,7 @@ module ShopReportContent
         "quoted" => text(i["quoted"], SHORT_TEXT),
         "typical" => high.zero? ? nil : { "low" => low, "high" => high },
         "verdict" => verdict(amount(i["amount"]), low, high),
+        "covers" => pick(i["covers"], COVERS, "other"),
         "fits_problem" => pick(i["fits_problem"], FITS, "unsure"),
         "note" => text(i["note"], LONG_TEXT)
       }

@@ -106,6 +106,16 @@ RSpec.describe DiagnosticMessageService do
     )
   end
 
+  it 'keeps the questions unambiguous and rechecks unclear answers on all three question turns' do
+    allow(client).to receive(:chat).and_return(reply(off_topic: false, title: nil, category: nil, content: 'When?'))
+
+    3.times { described_class.new(chat, false).call('yes') }
+
+    expect(client).to have_received(:chat).with(
+      parameters: hash_including(messages: array_including(hash_including(role: 'system', content: a_string_including(described_class::QUESTION_RULE))))
+    ).exactly(3).times
+  end
+
   describe 'the diagnosing turn' do
     let(:diagnosis) do
       {
@@ -133,7 +143,7 @@ RSpec.describe DiagnosticMessageService do
       expect(client).to have_received(:chat) do |parameters:|
         expect(parameters[:response_format]).to include(type: 'json_schema')
         expect(parameters[:response_format][:json_schema]).to include(strict: true)
-        expect(parameters[:messages].first[:content]).to include('safe to drive', 'US dollars', 'kilometers')
+        expect(parameters[:messages].first[:content]).to include('safe to drive', 'US dollars', 'kilometers', described_class::UNCLEAR_ANSWERS_RULE)
       end
     end
 

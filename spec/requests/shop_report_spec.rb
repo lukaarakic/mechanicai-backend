@@ -194,7 +194,7 @@ RSpec.describe "Shop reports" do
       expect(response).to have_http_status(:ok)
       expect(json_body).to include("access" => true, "quote" => "Front pads $400", "generations_remaining" => 9)
       check = json_body["content"]["quote_check"]
-      expect(check["items"][0]).to include("typical" => { "low" => 120, "high" => 250 }, "verdict" => "high")
+      expect(check["items"][0]).to include("covers" => "other", "typical" => { "low" => 120, "high" => 250 }, "verdict" => "high")
       expect(check["items"][1]).to include("typical" => nil, "verdict" => "unclear", "fits_problem" => "unsure")
     end
 
@@ -216,6 +216,19 @@ RSpec.describe "Shop reports" do
       expect(json_body["content"]["quote_check"]["total"]).to eq(1220)
       write("Tensioner $110")
       expect(json_body["content"]["quote_check"]["total"]).to eq(681)
+    end
+
+    it "tells the model to keep unclear answers unclear and to compare parts with parts" do
+      buy
+      client = stub_ai
+      write("Pump $240, labor $490")
+
+      expect(client).to have_received(:chat) do |parameters:|
+        expect(parameters[:messages].first[:content]).to include("never pick one of the meanings", "the part alone")
+        quote_check = parameters.dig(:response_format, :json_schema, :schema, :properties, :report, :properties, :quote_check)
+        expect(quote_check.dig(:properties, :items, :items, :required)).to include("covers")
+        expect(quote_check[:required].last(2)).to eq(%w[verdict summary])
+      end
     end
 
     it "leaves the quote check out when there is no quote" do
